@@ -1,0 +1,2614 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>GSM020 Speed Tracker</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<style>
+  :root{--bg:#0f1216;--card:#181d24;--line:#2a313b;--text:#e8edf2;--mut:#8a96a3;--acc:#3fa7ff;--ok:#2ecc71;--bad:#ff5a5f;--warn:#f1c40f}
+  *{box-sizing:border-box;min-width:0}
+  body{margin:0;font-family:system-ui,-apple-system,"Noto Sans Thai",sans-serif;background:var(--bg);color:var(--text)}
+  header{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+  header h1{font-size:16px;margin:0;flex:1}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--bad)}
+  .dot.on{background:var(--ok)}
+  .bar{display:flex;gap:6px;padding:8px 12px;flex-wrap:wrap}
+  button{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px;min-height:44px}
+  button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+  button.on{border-color:var(--ok);color:var(--ok)}
+  #msg{padding:0 12px 6px;font-size:13px;color:var(--warn);min-height:18px}
+  .hero{display:flex;align-items:baseline;gap:8px;padding:0 12px}
+  .big{font-size:clamp(56px,18vw,96px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+  .unit{color:var(--mut);font-weight:600}
+  .gnss{margin-left:auto;text-align:right;font-size:12px;color:var(--mut)}
+  .gnss b{display:block;font-size:15px}
+  .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px 12px}
+  .st{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px}
+  .st b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+  .st span{font-size:11px;color:var(--mut)}
+  .sec{margin:6px 12px 0;font-size:13px;color:var(--mut);display:flex;justify-content:space-between;align-items:center}
+  .fig{position:relative;height:170px;margin:4px 12px 0;background:var(--card);border:1px solid var(--line);border-radius:12px}
+  .fig canvas{position:absolute;inset:0;width:100%;height:100%}
+  #map{height:42vh;margin:4px 12px 0;border-radius:12px;border:1px solid var(--line)}
+  .legend{display:flex;align-items:center;gap:6px;padding:6px 12px;font-size:11px;color:var(--mut)}
+  .grad{flex:1;height:8px;border-radius:4px;background:linear-gradient(90deg,#2ecc71,#f1c40f,#e67e22,#e74c3c)}
+  details{margin:8px 12px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+  summary{font-weight:600;font-size:14px}
+  #raw{font-family:ui-monospace,monospace;font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:30vh;overflow:auto;color:#b9c4cf}
+  .spdlbl{transform:translate(-50%,-130%);font:700 12px system-ui,sans-serif;color:#111;padding:1px 5px;border-radius:7px;border:1.5px solid #111;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+  .spdlbl.max{background:#fff!important;border-color:#e74c3c;color:#e74c3c;font-size:13px}
+  .lap{margin:8px 12px 0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
+  .lap .row{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .lap .cur{font-size:clamp(34px,10vw,52px);font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+  .lap .kv{font-size:12px;color:var(--mut)} .lap .kv b{display:block;font-size:17px;color:var(--text);font-variant-numeric:tabular-nums}
+  .lap .btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .lap select{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px;font-size:14px;min-height:44px}
+  #lapInfo{font-size:12px;color:var(--warn);margin-top:6px}
+  table.laps{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px;font-variant-numeric:tabular-nums}
+  table.laps th{font-weight:600;color:var(--mut);font-size:12px;text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)}
+  table.laps td{text-align:right;padding:5px 6px;border-bottom:1px solid var(--line)}
+  table.laps th:first-child,table.laps td:first-child{text-align:left}
+  tr.shown td{background:#16324a}
+  tr.best td{color:var(--ok);font-weight:700}
+  .flash{animation:flash 1s ease-out}
+  @keyframes flash{0%{background:#2ecc7155}100%{background:transparent}}
+  @media (prefers-reduced-motion:reduce){.flash{animation:none}}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .seg button{border:0;border-radius:0;min-height:40px;padding:8px 12px;background:var(--card)}
+  .seg button.sel{background:var(--acc);color:#fff;font-weight:700}
+  #tv,#atv{position:fixed;inset:0;z-index:5000;background:#05070a;display:none;flex-direction:column;padding:max(12px,env(safe-area-inset-top)) 16px 16px}
+  #tv.show,#atv.show{display:flex}
+  #tv .top,#atv .top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  #tv .lapno,#atv .lapno{font-size:20px;font-weight:700;flex:1}
+  #tv .close,#atv .close{font-size:22px;min-width:48px}
+  #tv .main,#atv .main{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:4px}
+  #tv .cur,#atv .cur{font-size:clamp(64px,22vw,200px);font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+  #tv .live,#atv .live{font-size:clamp(40px,13vw,120px);font-weight:800;font-variant-numeric:tabular-nums;line-height:1.05}
+  #tv .lbl,#atv .lbl{font-size:14px;color:var(--mut)}
+  #tv .grid,#atv .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  #tv .box,#atv .box{background:#11161d;border:1px solid var(--line);border-radius:14px;padding:10px;text-align:center}
+  #tv .box b,#atv .box b{display:block;font-size:clamp(22px,7vw,44px);font-variant-numeric:tabular-nums}
+  #tv.flash .cur,#atv.flash .cur{color:var(--ok)}
+  .neg{color:var(--ok)} .pos{color:#ff6b6b}
+  @media (orientation:landscape){#tv .main{gap:0} #tv .cur{font-size:min(19vw,20vh)} #tv .live{font-size:min(13vw,13vh)}}
+  #liveBox .link{font-size:13px;color:var(--acc);word-break:break-all;margin-top:6px}
+  #liveBox .on{background:#e74c3c;border-color:#e74c3c;color:#fff;font-weight:700}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .chip{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:14px;font-variant-numeric:tabular-nums}
+  .chip em{font-style:normal;color:var(--mut);font-size:12px;margin-right:2px}
+  .chip.now{border-color:var(--acc)}
+  .chip small{font-size:12px}
+  td.purple{color:#b57cff;font-weight:700}
+  #tv .chips,#atv .chips{justify-content:center;margin:6px 0 10px}
+  #tv .chip,#atv .chip{font-size:clamp(16px,4.5vw,26px);padding:6px 10px}
+  #map.editing{outline:3px solid var(--acc);outline-offset:2px}
+  .editbar{display:none;margin:6px 12px 0;padding:8px 10px;border-radius:10px;background:#12304a;border:1px solid var(--acc);font-size:13px;line-height:1.5}
+  .editbar.show{display:block}
+  .leaflet-popup-content button{min-height:36px;padding:6px 10px;margin-top:6px;background:#e74c3c;border-color:#e74c3c;color:#fff}
+  .locbtn{width:44px;height:44px;font-size:22px;line-height:40px;text-align:center;background:#fff;color:#111;border:2px solid rgba(0,0,0,.25);border-radius:8px;cursor:pointer;padding:0;min-height:0}
+  .locbtn.on{background:#3fa7ff;color:#fff}
+  #pwBox{margin:0 12px 6px}
+  #atv .state{font-size:clamp(20px,6vw,40px);font-weight:800;padding:6px 18px;border-radius:14px;border:3px solid var(--line);color:var(--mut)}
+  #atv .state.ready{border-color:var(--ok);color:var(--ok)}
+  #atv .state.run{border-color:var(--acc);color:var(--acc)}
+  #atv .state.done{border-color:var(--ok);color:#fff;background:#1d5e37}
+  #atv .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .brk{transform:translate(-50%,-130%);font:700 12px system-ui,sans-serif;background:#e74c3c;color:#fff;padding:2px 6px;border-radius:7px;border:1.5px solid #fff;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.5)}
+  .brk.old{opacity:.45}
+  .sess{padding:8px 0;border-top:1px solid var(--line)}
+  .sess.open b{color:var(--warn)}
+  .sess .btns button{min-height:38px;padding:6px 10px;font-size:13px}
+  #mapWrap{position:relative}
+  #mapWrap.full{position:fixed;inset:0;z-index:4000;background:#000}
+  #mapWrap.full #map{height:100%;margin:0;border-radius:0;border:0}
+  .hud{display:none;position:absolute;z-index:1100;pointer-events:none;color:#fff;font-variant-numeric:tabular-nums}
+  #mapWrap.full .hud{display:block}
+  .hud .pane{background:rgba(5,7,10,.78);border:1px solid rgba(255,255,255,.15);border-radius:14px;padding:8px 12px;backdrop-filter:blur(3px)}
+  .hud-top{top:max(10px,env(safe-area-inset-top));left:64px;right:10px}
+  .hud-top .pane{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px 16px}
+  .hud .big{font-size:clamp(34px,9vw,64px);font-weight:800;line-height:1}
+  .hud .mid{font-size:clamp(18px,5vw,30px);font-weight:800;line-height:1.1}
+  .hud .lbl{font-size:12px;color:#a9b4c0;display:block}
+  .hud .chips{margin-top:0}
+  .hud .chip{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);color:#fff}
+  .hud-bot{bottom:max(14px,env(safe-area-inset-bottom));left:10px}
+  .hud-bot .pane{display:flex;gap:16px;align-items:flex-end}
+  .hud .neg{color:#2ecc71} .hud .pos{color:#ff6b6b}
+  #mapWrap .pbar{display:none;position:absolute;z-index:1150;left:58px;right:6px;bottom:4px;align-items:center;gap:2px 5px;flex-wrap:wrap;
+        background:rgba(5,7,10,.7);border-radius:8px;padding:2px 4px;color:#fff;font-variant-numeric:tabular-nums}
+  #mapWrap.pb .pbar{display:flex}
+  #mapWrap .pbar button,#mapWrap .pbar select{min-height:0;height:26px;padding:0 6px;font-size:12px;line-height:1;border-radius:6px;
+        background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.2)}
+  #mapWrap .pbar select{padding:0 2px;width:50px}
+  #mapWrap .pbar #pbPlay{width:30px;padding:0;font-size:13px}
+  #mapWrap .pbar #pbFollow{width:26px;padding:0}
+  #mapWrap .pbar #pbFollow.on{background:var(--acc);color:#000;border-color:var(--acc)}
+  #mapWrap .pbar input[type=range]{flex:1 1 60px;min-width:50px;height:16px;margin:0;accent-color:var(--acc)}
+  #mapWrap .pbar .pbt{font-size:10px;white-space:nowrap;opacity:.9}
+  #mapWrap .pbar .pbl{flex-basis:100%;font-size:10px;color:#cfd6de;display:flex;gap:8px;line-height:1.2;padding:0 2px 1px}
+  #mapWrap .pbar .pbl b{color:#fff;font-size:11px}
+  #mapWrap .pbar .pbl:empty{display:none}
+  #mapWrap.full .pbar{left:6px}
+  #mapWrap.full .pbar .pbl{display:none}
+  #mapWrap.full.pb .hud-bot{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 36px)}
+  #mapWrap.full.pb .pbar{bottom:max(4px,env(safe-area-inset-bottom))}
+  #mapWrap.pb .wheelw{bottom:52px}
+  .fullbtn{width:44px;height:44px;font-size:22px;line-height:40px;text-align:center;background:#fff;color:#111;border:2px solid rgba(0,0,0,.25);border-radius:8px;cursor:pointer;padding:0;min-height:0}
+  #tv .here{min-height:40px;padding:6px 10px;font-size:14px}
+  #tv .here.arm{background:var(--warn);border-color:var(--warn);color:#000;font-weight:700}
+  #tv .tvmsg{margin-top:6px;padding:6px 10px;border-radius:10px;background:#1d2733;font-size:14px;text-align:center}
+  #tv .main{justify-content:flex-start;margin-top:clamp(8px,3vh,28px)}
+  #tv .tvtimes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+  #tv .tvt{border-radius:16px;padding:8px 14px;text-align:center;border:2px solid var(--line);background:#11161d}
+  #tv .tvt.best{border-color:#2ecc71;background:#0f2a1b}
+  #tv .tvt b{display:block;font-size:clamp(38px,12vw,96px);font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums}
+  #tv .tvt.best b{color:#2ecc71}
+  #tv .tvt .lbl{font-size:clamp(13px,3.5vw,18px);color:#cfd8e1}
+  #tv .tvt #tvLastD{display:block;font-size:clamp(16px,4.5vw,28px);font-weight:700}
+  #tv .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #tv .cur{font-size:clamp(56px,19vw,180px)}
+  @media (orientation:landscape){#tv .tvt b{font-size:clamp(34px,8vh,90px)}}
+  .wheelw{position:absolute;right:10px;bottom:30px;z-index:1050;pointer-events:none;text-align:center;display:none}
+  .wheelw.show{display:block}
+  .wheelw svg{width:96px;height:96px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.7));display:block;margin:0 auto}
+  .full .wheelw svg{width:150px;height:150px}
+  .wheelw .wtxt,.wheelw .wus{font:800 14px system-ui,sans-serif;color:#fff;background:rgba(5,7,10,.78);border-radius:8px;padding:2px 8px;display:inline-block;margin-top:3px;white-space:nowrap}
+  .full .wheelw .wtxt{font-size:20px}
+  .wheelw #wheelG{transition:transform 60ms linear}
+  .setuph{margin:22px 12px 4px;font-size:18px;border-top:1px solid var(--line);padding-top:14px}
+  #mapInfo{padding:4px 12px 0;font-size:12px;color:var(--warn)}
+  .note{font-size:12px;color:var(--mut);line-height:1.5;padding:0 12px}
+</style>
+</head>
+<body>
+<header><div class="dot" id="dot"></div><h1>GSM020 Speed Tracker <span style="font-size:11px;color:var(--mut);font-weight:400">v2026.12.06-1</span></h1><span id="devName" class="note"></span></header>
+<div class="bar">
+  <button class="pri" id="btnConnect">เชื่อมต่อ GSM020</button>
+  <button id="btnStop">หยุด</button>
+  <button id="btnClear">เริ่มรอบใหม่</button>
+  <button id="btnDemo">โหมดทดลอง</button>
+</div>
+<div id="msg"></div>
+<div id="viewBanner" hidden style="margin:0 12px 8px;padding:10px 12px;border-radius:12px;background:#3a2a07;border:1px solid var(--warn)">
+  <b>📂 กำลังดูข้อมูลที่บันทึกไว้:</b> <span id="viewName"></span> <span class="kv" id="viewWhen"></span>
+  <div class="btns" style="margin-top:6px"><button class="pri" id="btnPbGo">▶ เล่นย้อนหลังบนแผนที่</button><button id="btnCloseView">ปิด · กลับไปใช้งานปกติ</button></div>
+</div>
+
+<div class="hero">
+  <div class="big" id="sSpeed">0.0</div><div class="unit">km/h</div>
+  <div class="gnss"><b id="sFix">ไม่มีสัญญาณ</b>ดาวเทียม <span id="sSats">0</span> ดวง<span id="sBat" style="display:none"> · 🔋 <span id="sBatV"></span>%</span></div>
+</div>
+<div class="stats">
+  <div class="st"><b id="sMax">0.0</b><span>สูงสุด km/h</span></div>
+  <div class="st"><b id="sAvg">0.0</b><span>เฉลี่ย km/h</span></div>
+  <div class="st"><b id="sAcc">0.00</b><span>ความเร่ง g</span></div>
+  <div class="st"><b id="sDist">0</b><span>ระยะทาง m</span></div>
+  <div class="st"><b id="sTime">0:00</b><span>เวลา</span></div>
+  <div class="st"><b id="sMaxAcc">0.00</b><span>ความเร่งสูงสุด g</span></div>
+  <div class="st"><b id="sPw">0</b><span>กำลัง W <span id="sPwHp"></span></span></div>
+  <div class="st"><b id="sMaxPw">0</b><span>กำลังสูงสุด W <span id="sMaxPwHp"></span></span></div>
+  <div class="st" style="display:flex;align-items:center;justify-content:center"><button id="btnPwSet" style="min-height:40px;padding:6px 10px;font-size:13px">ตั้งค่ากำลัง</button></div>
+</div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="lap" id="lapBox">
+  <div class="btns" style="margin-top:0;align-items:center"><b style="font-size:15px">จับเวลาต่อรอบ</b><span class="kv" id="lapModeLbl"></span><button id="btnGoPts" style="margin-left:auto;min-height:36px;padding:6px 10px;font-size:13px">⚙️ ตั้งจุดจับเวลา ↓</button></div>
+  <div class="row" style="margin-top:8px">
+    <div><div class="kv" id="lapLiveLbl">ต่างจากรอบดีที่สุด</div><div id="lapLive" style="font-size:clamp(24px,7vw,40px);font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1">-</div>
+      <div class="kv" id="lapCurLbl" style="margin-top:4px">รอบปัจจุบัน</div><div class="cur" id="lapCur">--:--.--</div></div>
+    <div class="kv" style="margin-left:auto"><span id="lapLastLbl">รอบล่าสุด</span><b id="lapLast">-</b></div>
+    <div class="kv">ดีที่สุด<b id="lapBest" style="color:var(--ok)">-</b></div>
+    <div class="kv" id="lapTheoBox" hidden>ดีสุดตามทฤษฎี<b id="lapTheo" style="color:#b57cff">-</b></div>
+    <div class="kv"><span id="lapNLbl">รอบที่</span><b id="lapN">0</b></div>
+  </div>
+  <div class="chips" id="secNow"></div>
+  <div class="btns" style="align-items:center">
+    <button id="btnLapClear">ล้างเวลา</button>
+    <button id="btnTv">⏱ หน้าจอจับเวลา</button>
+    <span class="kv">เทียบกับ</span>
+    <div class="seg" role="group" aria-label="เทียบกับ"><button data-ref="best">ดีที่สุด</button><button data-ref="prev">ครั้งที่แล้ว</button></div>
+  </div>
+  <div id="lapInfo"></div>
+  <div style="overflow-x:auto"><table class="laps" id="lapTable" hidden><thead><tr id="lapHead"></tr></thead><tbody></tbody></table></div>
+</div>
+<div class="lap" id="ptsBox" style="margin-top:-2px;border-top:1px dashed var(--line);border-top-left-radius:0;border-top-right-radius:0">
+  <b style="font-size:15px">จุดจับเวลา (สตาร์ท · เซกเตอร์ · เส้นชัย)</b>
+  <div class="btns" style="align-items:center"><span class="kv">โหมด</span>
+    <div class="seg" role="group" aria-label="โหมดจับเวลา" style="flex-wrap:wrap"><button data-tmode="simple">เซอร์กิต</button><button data-tmode="circuit">เซอร์กิต+เซกเตอร์</button><button data-tmode="rally">แรลลี่</button></div>
+  </div>
+  <div class="btns">
+    <button class="pri" id="btnAddPt">ตั้งสตาร์ท/เส้นชัยตรงนี้</button>
+    <button class="pri" id="btnFinish" hidden>ตั้งเส้นชัยตรงนี้</button>
+    <button id="btnUndoPt">ลบจุดล่าสุด</button>
+    <button id="btnClearPts">ล้างจุด</button>
+    <select id="lapR" aria-label="รัศมีจุดจับเวลา">
+      <option value="5">รัศมี 5 m</option><option value="8" selected>รัศมี 8 m</option>
+      <option value="12">รัศมี 12 m</option><option value="20">รัศมี 20 m</option>
+    </select>
+  </div>
+  <div class="kv" id="ptList" style="margin-top:6px"></div>
+  <div class="btns">
+    <button id="btnEdit">✏️ แก้ไขจุดบนแผนที่</button>
+  </div>
+</div>
+
+<div class="lap" id="accBox">
+  <div class="btns" style="margin-top:0;align-items:center"><b style="font-size:15px">จับเวลาอัตราเร่ง</b>
+    <div class="seg" role="group" aria-label="โหมดอัตราเร่ง"><button data-amode="dist">ตามระยะทาง</button><button data-amode="spd">ตามความเร็ว</button></div>
+  </div>
+  <div class="btns" style="align-items:center">
+    <select id="accTgt" aria-label="เป้าหมาย"></select>
+    <input id="accCustom" type="number" inputmode="decimal" min="1" step="any" style="width:9.5em;font-size:16px;padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);min-height:44px">
+    <button id="btnAccClear">ล้างผล</button>
+    <button id="btnAtv">⏱ หน้าจอวัดอัตราเร่ง</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <div><div class="kv" id="accMainLbl">0–30 m</div><div class="cur" id="accMain">-.--</div></div>
+    <div class="kv" style="margin-left:auto"><span id="accTrapLbl">ความเร็วปลาย</span><b id="accTrap">-</b></div>
+    <div class="kv">ดีที่สุด<b id="accBest" style="color:var(--ok)">-</b></div>
+  </div>
+  <div class="kv" id="accStatus" style="margin-top:6px;font-size:13px"></div>
+  <div class="chips" id="accSplits"></div>
+  <div class="btns" style="align-items:center">
+    <div class="seg" role="group" aria-label="แกนตั้ง"><button data-accy="v">ความเร็ว</button><button data-accy="g">แรง G</button></div>
+    <span class="kv">เทียบกับ</span>
+    <div class="seg" role="group" aria-label="แกนนอน"><button data-accx="t">เวลา</button><button data-accx="d">ระยะทาง</button></div>
+  </div>
+  <div class="fig" style="height:210px;margin:6px 0 0"><canvas id="accChart"></canvas></div>
+  <div style="overflow-x:auto"><table class="laps" id="accTable" hidden><thead><tr id="accHead"></tr></thead><tbody></tbody></table></div>
+</div>
+
+<div class="sec" style="flex-wrap:wrap;gap:6px">
+  <div class="seg" role="group" aria-label="สีเส้นทาง"><button data-mapc="spd" class="sel">สีตามความเร็ว</button><button data-mapc="acc">สีเร่ง/เบรก</button><button data-mapc="lat">สีแรง G ด้านข้าง</button><button data-mapc="us">สีอันเดอร์/โอเวอร์</button></div>
+  <select id="mapView" aria-label="แสดงบนแผนที่" style="background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;font-size:13px;min-height:36px;max-width:100%"></select>
+  <label class="kv" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="brkShow" checked style="width:20px;height:20px">จุดเบรก</label>
+  <select id="brkG" aria-label="แรงเบรกขั้นต่ำ" style="background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;font-size:13px;min-height:36px">
+    <option value="0.1">เบรก ≥ 0.1 g</option><option value="0.2" selected>เบรก ≥ 0.2 g</option><option value="0.3">เบรก ≥ 0.3 g</option><option value="0.5">เบรก ≥ 0.5 g</option>
+  </select>
+</div>
+<div class="sec"><span>แผนที่ (ตำแหน่งจาก GPS มือถือ)</span><button id="btnGps" style="padding:6px 10px;min-height:36px">ใช้ GPS มือถือ: ปิด</button></div>
+<div id="mapInfo"></div>
+<div class="editbar" id="editBar"></div>
+<div id="mapWrap">
+<div id="map"></div>
+<div class="hud hud-top"><div class="pane">
+  <div><span class="lbl" id="hDLbl">ต่างจากดีสุด</span><span class="big" id="hD">-</span><span class="lbl" id="hLapNo" style="margin-top:4px">รอบปัจจุบัน</span><span class="big" id="hCur">--:--.--</span></div>
+  <div><span class="lbl">ล่าสุด</span><span class="mid" id="hLast">-</span></div>
+  <div><span class="lbl">ดีที่สุด</span><span class="mid neg" id="hBest">-</span></div>
+  <div class="chips" id="hSecs" style="flex-basis:100%"></div>
+</div></div>
+<div class="hud hud-bot"><div class="pane">
+  <div><span class="lbl">ความเร็ว km/h</span><span class="big" id="hSpd">0</span></div>
+  <div><span class="lbl">สูงสุด</span><span class="mid" id="hMax">0</span></div>
+  <div><span class="lbl">แรง G</span><span class="mid" id="hG">0.00</span></div>
+  <div><span class="lbl">กำลัง W</span><span class="mid" id="hPw" style="color:#b57cff">0</span></div>
+</div></div>
+<div class="pbar" id="pbar">
+  <button id="pbPlay" title="เล่น / หยุด" aria-label="เล่น หรือ หยุด">▶︎</button>
+  <input type="range" id="pbSeek" min="0" max="1000" value="0" aria-label="ตำแหน่งเวลาในการเล่น">
+  <span class="pbt" id="pbTime">0:00 / 0:00</span>
+  <select id="pbRate" aria-label="ความเร็วการเล่น"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select>
+  <button id="pbFollow" class="on" title="ให้แผนที่ตามรถ" aria-label="ให้แผนที่ตามรถ">◎</button>
+  <div class="pbl" id="pbl"><span hidden><b id="pbSpd">0</b><b id="pbG">0.00</b></span><span id="pbLap"></span><span id="pbDelta"></span></div>
+</div>
+<div class="wheelw" id="wheelW" aria-hidden="true">
+  <svg viewBox="-50 -50 100 100"><g id="wheelG">
+    <circle r="41" fill="none" stroke="#1b1f24" stroke-width="12"/>
+    <circle r="41" fill="none" stroke="#e8edf2" stroke-width="8"/>
+    <path d="M-38 -6 L-12 -4 M38 -6 L12 -4 M0 12 L0 38" stroke="#e8edf2" stroke-width="7" stroke-linecap="round"/>
+    <circle r="12" fill="#2a313b" stroke="#e8edf2" stroke-width="4"/>
+    <rect x="-4" y="-49" width="8" height="14" rx="2" fill="#e74c3c"/>
+  </g></svg>
+  <span class="wtxt" id="wheelTxt">0°</span><br><span class="wus" id="wheelUs" hidden></span>
+</div>
+</div>
+<div class="legend" id="lgSpd"><span>ช้า</span><div class="grad"></div><span>เร็ว (<span id="lgMax">0</span> km/h)</span></div>
+<div class="legend" id="lgLat" hidden><span>เข้าโค้งเบา</span><div class="grad"></div><span>แรง (สูงสุด <span id="lgLatMax">0</span> g)</span></div>
+<div class="legend" id="lgUs" hidden><span style="color:#3498ff">■ อันเดอร์สเตียร์</span><span style="color:#8a96a3">■ สมดุล/ทางตรง</span><span style="color:#e74c3c">■ โอเวอร์สเตียร์</span><span style="margin-left:auto">เข้มสุดที่ ±3° มุมล้อ</span></div>
+<div class="legend" id="lgAcc" hidden><span style="color:#2ecc71">■ เร่ง</span><span style="color:#c9b458">■ ปล่อยคันเร่ง</span><span style="color:#e74c3c">■ เบรก</span><span style="margin-left:auto">เข้มตามแรง G</span></div>
+<p class="note">ตัวเลขบนเส้นทางคือความเร็ว (km/h) ทุก ~25 m ป้ายขอบแดงคือจุดที่เร็วที่สุด GSM020 ไม่ส่งพิกัด แผนที่ใช้ตำแหน่งจาก GPS มือถือ แล้วเติมจุดระหว่างตำแหน่งด้วยระยะทางจาก GSM020 ทุกค่าความเร็วจึงมีจุดของตัวเอง (เส้นทางจะขึ้นช้ากว่าความจริงประมาณ 1–2 วินาที) ใช้ได้เมื่อมือถือเคลื่อนที่ไปกับรถ แตะเส้นทางเพื่อดูความเร็ว ณ จุดนั้น</p>
+
+<div class="sec"><div class="seg" role="group" aria-label="กราฟ"><button data-chart="spd" class="sel">ความเร็ว</button><button data-chart="pw">กำลัง</button></div><span id="chartInfo"></span></div>
+<div class="fig"><canvas id="chart"></canvas></div>
+<div class="sec"><span>วงกลมแรง G (เร่ง/เบรก เทียบ เข้าโค้ง) · ตามรอบที่เลือกบนแผนที่</span><span id="ggInfo"></span></div>
+<div class="fig" style="height:min(92vw,420px)"><canvas id="gg"></canvas></div>
+
+<h2 class="setuph" id="setupH">⚙️ ตั้งค่า</h2>
+
+<div class="lap" id="srcBox">
+  <b style="font-size:15px">แหล่งข้อมูล</b>
+  <div class="btns" style="align-items:center">
+  <div class="seg" role="group" aria-label="แหล่งข้อมูล"><button data-src="gsm">GSM020</button><button data-src="phone">GPS มือถืออย่างเดียว</button><button data-src="esp">ESP32</button></div>
+  <button id="btnCsv">⬇ ส่งออก CSV</button>
+  </div>
+</div>
+
+<div class="lap" id="espBox" hidden>
+  <b style="font-size:15px">ESP32 CarLogger · สถานะและปรับเทียบ</b>
+  <div class="row" style="margin-top:8px">
+    <div class="kv">GPS<b id="eGps">-</b></div>
+    <div class="kv">IMU ตัวรถ<b id="eBody">-</b></div>
+    <div class="kv">IMU พวงมาลัย<b id="eSteer">-</b></div>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <div class="kv">เอียงซ้าย-ขวา<b id="eRoll">-</b></div>
+    <div class="kv">หน้า-หลัง<b id="ePitch">-</b></div>
+    <div class="kv">Yaw rate<b id="eYaw">-</b></div>
+    <div class="kv">มุมไถล<b id="eSlip">-</b></div>
+  </div>
+  <div class="kv" id="eStatus" style="margin-top:6px;color:var(--warn)"></div>
+  <div class="btns">
+    <button id="eLevel">① ตั้งระดับตัวรถ (จอดพื้นเรียบ)</button>
+    <button id="eLearn">② เรียนรู้แกนพวงมาลัย</button>
+    <button id="eZero">③ ตั้งศูนย์พวงมาลัย</button>
+    <button id="eForget">ล้างค่าปรับเทียบ</button>
+  </div>
+  <div class="btns" style="align-items:center">
+    <span class="kv">ความถี่ GPS</span>
+    <div class="seg" role="group" aria-label="ความถี่ GPS"><button data-ghz="5">5 Hz</button><button data-ghz="10">10 Hz</button><button data-ghz="15">15 Hz</button><button data-ghz="20">20 Hz</button></div>
+  </div>
+  <div class="kv" style="margin-top:4px">10 Hz ใช้ดาวเทียมทุกระบบ แม่นที่สุด · 15–20 Hz ใช้แค่ GPS + Galileo เห็นรายละเอียดตอนเข้าโค้งมากขึ้น แต่ดาวเทียมน้อยลง · เปลี่ยนแล้ว GPS จะรีสตาร์ตสักครู่ บอร์ดจำค่าไว้เอง</div>
+  <div class="kv" style="margin-top:6px">ทำ ①–③ ครั้งเดียว บอร์ดจำค่าไว้เอง · ② จอดนิ่ง กดแล้ว<b>หมุนไปทางขวาก่อน</b> แล้วหมุนซ้าย-ขวาจนสุดสัก 1–2 รอบ · ③ คืนพวงมาลัยตรงแล้วกด · มุมพวงมาลัย แรง G ด้านข้าง และอันเดอร์/โอเวอร์สเตียร์ ใช้ค่าจาก ESP32 ในช่อง "พวงมาลัย" ด้านล่างอัตโนมัติ</div>
+</div>
+
+
+
+<div class="lap" id="stBox">
+  <b style="font-size:15px">พวงมาลัย · อันเดอร์/โอเวอร์สเตียร์ <span class="kv" style="font-weight:400">(มือถือติดที่พวงมาลัย หรือ ESP32)</span></b>
+  <div class="row" style="margin-top:8px">
+    <div><div class="kv">มุมพวงมาลัย</div><div class="cur" id="stWheel" style="font-size:clamp(30px,9vw,52px)">-</div></div>
+    <div class="kv">มุมล้อ<b id="stRoad">-</b></div>
+    <div class="kv">แรง G ด้านข้าง<b id="stAy">-</b></div>
+  </div>
+  <div style="position:relative;height:14px;margin:8px 0;border-radius:7px;background:linear-gradient(90deg,#2a313b,#181d24 50%,#2a313b)">
+    <div style="position:absolute;left:50%;top:-3px;width:2px;height:20px;background:var(--mut)"></div>
+    <div id="stBar" style="position:absolute;left:50%;top:-4px;width:14px;height:22px;margin-left:-7px;border-radius:5px;background:var(--acc)"></div>
+  </div>
+  <div class="kv">ผลวิเคราะห์โค้งล่าสุด</div>
+  <div id="stUs" style="font-size:clamp(22px,6vw,34px);font-weight:800">-</div>
+  <div class="kv" id="stStatus" style="margin-top:6px;color:var(--warn)"></div>
+  <div class="btns">
+    <button class="pri" id="stBtn">▶ เริ่มเซ็นเซอร์พวงมาลัย</button>
+    <button id="stCalZero">① ตั้งตรงแล้วกด ตั้งศูนย์</button>
+    <button id="stCalLeft">② หมุนซ้าย 90°</button>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px">
+    <label class="kv">ฐานล้อ (m)<input id="stL" type="number" step="0.01" min="0.5" inputmode="decimal" style="width:100%;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text)"></label>
+    <label class="kv">อัตราทดพวงมาลัย (หมุนพวงมาลัย : ล้อ)<input id="stR" type="number" step="0.1" min="1" inputmode="decimal" style="width:100%;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text)"></label>
+  </div>
+  <div class="kv" style="margin-top:6px">ต้องเชื่อมต่อ GSM020 (หรือใช้ GPS มือถือ) และเปิด GPS มือถือด้วย เพื่อรู้ว่ารถเลี้ยวจริงเท่าไร สีเส้นทาง "อันเดอร์/โอเวอร์" บนแผนที่: ฟ้า = อันเดอร์สเตียร์, แดง = โอเวอร์สเตียร์, เทา = ทางตรง/สมดุล</div>
+</div>
+
+<div class="lap"><details id="pwBox" style="margin:0;border:0;padding:0">
+  <summary>ตั้งค่าการคำนวณกำลัง (Virtual Power)</summary>
+  <div class="note" style="padding:6px 0 0">กำลังคำนวณจากความเร็วและความเร่งของ GSM020: กำลัง = ความเร็ว × (น้ำหนัก × ความเร่ง + แรงต้านล้อ + แรงต้านอากาศ) เป็นกำลังที่ส่งถึงพื้นถนนโดยประมาณ ไม่ใช่ค่าที่วัดจากมอเตอร์ ใส่น้ำหนักรถให้ตรงที่สุดเพราะมีผลมากที่สุด</div>
+  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px">
+    <label class="kv">น้ำหนักรถ (kg)<input id="pwMass" type="number" step="0.1" min="0.1" inputmode="decimal" style="width:100%;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text)"></label>
+    <label class="kv">CdA (m²)<input id="pwCdA" type="number" step="0.001" min="0" inputmode="decimal" style="width:100%;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text)"></label>
+    <label class="kv">Crr<input id="pwCrr" type="number" step="0.005" min="0" inputmode="decimal" style="width:100%;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text)"></label>
+  </div>
+  <div class="note" style="padding:6px 0 0">ค่าเริ่มต้นเหมาะกับรถ RC 1/10 (2.0 kg, CdA 0.016, Crr 0.02) รถ 1/8 ลองน้ำหนัก 3.5–4.5 kg, CdA 0.03 · แก้แล้วคำนวณใหม่ทั้งรอบทันที</div>
+</details></div>
+
+<div class="lap" id="liveBox">
+  <div class="row"><b style="font-size:15px">ถ่ายทอดสดให้เครื่องอื่นดู</b><span class="kv" id="liveStatus" style="margin-left:auto">ปิดอยู่</span></div>
+  <div class="btns">
+    <button id="btnLive">● เริ่มถ่ายทอดสด</button>
+    <button id="btnLiveShare">ส่งลิงก์</button>
+    <button id="btnLiveCopy">คัดลอกลิงก์</button>
+    <button id="btnLiveRoom">เปลี่ยนรหัสห้อง</button>
+  </div>
+  <div class="link" id="liveLink"></div>
+  <div class="kv" style="margin-top:6px">คนที่มีลิงก์จะเห็นความเร็ว เส้นทาง ตำแหน่ง และเวลาต่อรอบแบบสด เปลี่ยนรหัสห้องเมื่อไม่อยากให้ลิงก์เดิมใช้ได้</div>
+</div>
+
+<div class="lap" id="sessBox">
+  <b style="font-size:15px">บันทึก · เปิดดูย้อนหลัง</b>
+  <div class="btns" style="align-items:center">
+    <input id="sessName" type="text" placeholder="ตั้งชื่อ (ไม่ใส่ก็ได้)" style="flex:1;min-width:10em;font-size:16px;padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);min-height:44px">
+    <button class="pri" id="btnSave">💾 บันทึก</button>
+    <button id="btnSaveFile">⬇ ดาวน์โหลดเป็นไฟล์</button>
+    <button id="btnOpenFile">📂 เปิดไฟล์</button>
+    <input type="file" id="sessFile" accept=".json,application/json" hidden>
+  </div>
+  <div class="kv" id="sessInfo" style="margin-top:6px;color:var(--warn)"></div>
+  <div id="sessList" style="margin-top:8px"></div>
+  <div class="kv" style="margin-top:6px">ข้อมูลเก็บในเบราว์เซอร์ของมือถือเครื่องนี้ และบันทึกอัตโนมัติทุก 30 วินาทีระหว่างวิ่ง ถ้าจะเก็บถาวรหรือส่งต่อให้คนอื่น ให้ดาวน์โหลดเป็นไฟล์</div>
+</div>
+
+<div id="atv" role="dialog" aria-label="หน้าจอวัดอัตราเร่ง">
+  <div class="top">
+    <div class="lapno" id="atvTitle">อัตราเร่ง 0–30 m</div>
+    <div class="seg" role="group" aria-label="โหมดอัตราเร่ง"><button data-amode="dist">ระยะทาง</button><button data-amode="spd">ความเร็ว</button></div>
+    <select id="atvTgt" aria-label="เป้าหมาย" style="background:#11161d;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px;font-size:15px;min-height:44px"></select>
+    <button class="close" id="atvClose" aria-label="ปิด">✕</button>
+  </div>
+  <div class="main">
+    <div class="state" id="atvState">หยุดรถให้นิ่ง</div>
+    <div><div class="lbl" id="atvMainLbl">เวลา</div><div class="cur" id="atvMain">-.--</div></div>
+    <div class="chips" id="atvSplits"></div>
+  </div>
+  <div class="grid">
+    <div class="box"><span class="lbl" id="atvTrapLbl">ความเร็วปลาย</span><b id="atvTrap">-</b><span class="lbl" id="atvTrapU"></span></div>
+    <div class="box"><span class="lbl">ดีที่สุด</span><b id="atvBest" class="neg">-</b><span class="lbl" id="atvLastD"></span></div>
+    <div class="box"><span class="lbl">ความเร็วตอนนี้</span><b id="atvSpd">0</b><span class="lbl">km/h</span></div>
+  </div>
+</div>
+
+<div id="tv" role="dialog" aria-label="หน้าจอจับเวลา">
+  <div class="top">
+    <div class="lapno" id="tvLapNo">รอบที่ 1</div>
+    <div class="seg" role="group" aria-label="เทียบกับ"><button data-ref="best">ดีที่สุด</button><button data-ref="prev">รอบที่แล้ว</button></div>
+    <button id="tvHere" class="here">📍 ย้ายจุดสตาร์ทมาตรงนี้</button>
+    <button class="close" id="tvClose" aria-label="ปิด">✕</button>
+  </div>
+  <div id="tvMsg" class="tvmsg" hidden></div>
+  <div class="tvtimes">
+    <div class="tvt best"><span class="lbl">🏆 รอบดีที่สุด <span id="tvBestN"></span></span><b id="tvBest">-</b></div>
+    <div class="tvt last"><span class="lbl">รอบล่าสุด</span><b id="tvLast">-</b><span id="tvLastD" class="lbl"></span></div>
+  </div>
+  <div class="main">
+    <div><div class="lbl" id="tvLiveLbl">ต่างจากรอบดีที่สุด (ตอนนี้)</div><div class="live" id="tvLive">-</div></div>
+    <div><div class="lbl" id="tvCurLbl">เวลารอบนี้</div><div class="cur" id="tvCur">--:--.--</div><div class="chips" id="tvSecs"></div></div>
+  </div>
+  <div class="grid">
+    <div class="box"><span class="lbl">ความเร็ว</span><b id="tvSpd">0</b><span class="lbl">km/h</span></div>
+    <div class="box"><span class="lbl">กำลัง</span><b id="tvPw" style="color:#b57cff">0</b><span class="lbl">W</span></div>
+  </div>
+</div>
+
+<details>
+  <summary>แพ็กเก็ตดิบ</summary>
+  <div id="raw"></div>
+</details>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const msg = t => { $('msg').textContent = t; };
+const G = 9.80665;
+
+// ---------- GSM020 protocol (from RC Gears logs) ----------
+// service 0xfff0: write 0xfff3, notify 0xfff4, live record = 16-byte READ polled ~4x/s
+const SVC = 0xfff0, CH_WRITE = 0xfff3, CH_NOTIFY = 0xfff4;
+function timeSyncCmd(d = new Date()) {
+  const y = d.getUTCFullYear();
+  const b = [0x0f,0x0e,0x0b,0x00, d.getUTCSeconds(), d.getUTCMinutes(), d.getUTCHours(),
+             d.getUTCDate(), d.getUTCMonth()+1, y>>8, y&0xff, 0,0,0,0];
+  b.push((b.slice(2).reduce((a,c)=>a+c,0) + 1) & 0xff, 0xff, 0xff);
+  return new Uint8Array(b);
+}
+function decodeLive(b) {
+  // [0] fix (0 none, 4/6 fixed)  [2] satellites  [6] 1 = hold/no update
+  // [7..8] speed u16 BE /100 km/h   [9..10] distance u16 BE /10 m
+  // [11] battery % (constant 77 over a 5-min log; matches a battery level)
+  return { fix:b[0], mode:b[1], sats:b[2], hold:b[6], bat:b[11],
+           speed:((b[7]<<8)|b[8]) / 100, distRaw:(b[9]<<8)|b[10] };
+}
+const isLive = b => b.length === 16 && b[0] < 0x20 && b[15] === 0;
+
+// ---------- state ----------
+let samples = [];   // {t, spd, acc, dist, lat?, lon?}
+let maxSpd = 0, maxAcc = 0, accF = 0, distBase = 0, lastDistRaw = null, distM = 0, t0 = null;
+let gps = null, gpsWatch = null, follow = true;
+// phone GPS fixes {t, lat, lon, d (GSM020 distance at that moment)} and
+// index of the first sample that has not been given a position yet
+let fixes = [], assignIdx = 0;
+
+function resetRun() {
+  samples = []; maxSpd = 0; maxAcc = 0; maxPw = 0;
+  accRun = null; accState = 'wait'; stillSince = null; accF = 0; distBase = 0; lastDistRaw = null; distM = 0; t0 = null;
+  fixes = []; assignIdx = 0; lastLabelDist = -1e9; maxPlaced = null; nFix = 0;
+  if (maxMarker) { maxMarker.remove(); maxMarker = null; }
+  brkZones = []; brkCur = null; brkPre = null; brkLayer.clearLayers();
+  prevPlaced = null; hdgPrev = null; yawF = 0; lastUs = null; maxLatG = 0;
+  trackLayer.clearLayers(); drawn = []; drawChart(); updateStats(null);
+  if (typeof clearLaps === 'function') clearLaps();
+}
+
+function onLive(rec) {
+  if (viewing) return;                      // looking at a saved session: ignore the device
+  $('sSats').textContent = rec.sats;
+  if (batStd == null) showBat(rec.bat);
+  const fixed = rec.fix > 0 && !rec.hold;
+  $('sFix').textContent = fixed ? 'GNSS พร้อม' : (rec.hold ? 'สัญญาณหลุด' : 'รอสัญญาณ...');
+  $('sFix').style.color = fixed ? 'var(--ok)' : 'var(--warn)';
+  if (!fixed) return;
+  const t = Date.now();
+  if (t0 === null) t0 = t;
+  // distance counter is 16-bit; keep counting across wrap-around
+  if (lastDistRaw !== null && rec.distRaw + 30000 < lastDistRaw) distBase += 65536;
+  lastDistRaw = rec.distRaw;
+  distM = (distBase + rec.distRaw) / 10;
+  ingest(t, rec.speed, distM, null, 0.35);
+}
+// one speed sample from either source; pos = {lat, lon} when the sample already has a position
+function ingest(t, spd, dist, pos, alpha, extra) {
+  const prev = samples[samples.length - 1];
+  let acc = 0;
+  if (prev) {
+    const dt = (t - prev.t) / 1000;
+    if (dt > 0.02) { accF = alpha * ((spd - prev.spd) / 3.6 / dt) + (1 - alpha) * accF; acc = accF; }
+  }
+  if (extra && extra.imuAx != null) acc = extra.imuAx * G;            // ESP32: measured forward acceleration
+  const s = {t, spd, acc, dist, ...(extra || {})};
+  s.pw = powerW(s.spd, s.acc);
+  if (s.pw > maxPw) maxPw = s.pw;
+  samples.push(s);
+  accFeed(s);
+  maxSpd = Math.max(maxSpd, spd);
+  maxAcc = Math.max(maxAcc, Math.abs(acc) / G);
+  if (pos) { s.lat = pos.lat; s.lon = pos.lon; assignIdx = samples.length; addMapPoint(s); }
+  updateStats(s);
+  scheduleChart();
+}
+
+// ---------- phone-GPS-only source ----------
+let src = 'gsm', phoneRec = false, phonePrev = null;
+try { const v = localStorage.getItem('gsm020src'); if (v === 'phone' || v === 'esp') src = v; } catch (e) {}
+function phoneSample(p) {
+  if (!phoneRec || viewing) return;
+  const c = p.coords, t = Date.now(), acc = c.accuracy;
+  $('sSats').textContent = '-'; $('sBat').style.display = 'none';
+  $('sFix').textContent = `GPS มือถือ ±${Math.round(acc)} m`;
+  $('sFix').style.color = acc <= 15 ? 'var(--ok)' : 'var(--warn)';
+  if (acc > GPS_MAX_ERR) return;
+  const pos = {lat: c.latitude, lon: c.longitude};
+  let spd;
+  if (c.speed != null && c.speed >= 0) spd = c.speed * 3.6;            // the phone's own Doppler speed
+  else if (phonePrev) spd = distM2(phonePrev, pos) / Math.max(0.2, (t - phonePrev.t) / 1000) * 3.6;
+  else spd = 0;
+  if (phonePrev) {                                                       // ignore jitter while standing still
+    const seg = distM2(phonePrev, pos);
+    if (spd > 1.5 || seg > Math.max(acc, 5)) distM += seg;
+  }
+  phonePrev = {...pos, t};
+  if (t0 === null) t0 = t;
+  ingest(t, spd, distM, pos, 0.7);
+}
+function startPhone() {
+  if (viewing) closeView();
+  stopAll();
+  phoneRec = true; phonePrev = null;
+  if (gpsWatch === null) startGps();
+  $('dot').classList.add('on');
+  msg('กำลังบันทึกด้วย GPS มือถือ (อัปเดตประมาณวินาทีละครั้ง)');
+}
+function srcUi() {
+  document.querySelectorAll('[data-src]').forEach(b => b.classList.toggle('sel', b.dataset.src === src));
+  $('btnConnect').textContent = src === 'phone' ? '▶ เริ่มบันทึก (GPS มือถือ)' : src === 'esp' ? 'เชื่อมต่อ ESP32' : 'เชื่อมต่อ GSM020';
+  $('espBox').hidden = src !== 'esp';
+}
+document.querySelectorAll('[data-src]').forEach(b => b.onclick = () => {
+  if (b.dataset.src === src) return;
+  stopAll(); src = b.dataset.src;
+  try { localStorage.setItem('gsm020src', src); } catch (e) {}
+  srcUi();
+  msg(src === 'phone' ? 'ใช้ GPS มือถืออย่างเดียว: กด "เริ่มบันทึก" แล้วเก็บมือถือไว้บนรถ' : src === 'esp' ? 'ใช้ ESP32: กด "เชื่อมต่อ ESP32" แล้วเลือก CarLogger' : 'ใช้ GSM020: กด "เชื่อมต่อ GSM020"');
+});
+
+// ---------- virtual power ----------
+// P = v * (m*a + Crr*m*g + 0.5*rho*CdA*v^2), negative (braking) shown as 0
+let pwCfg = {m:2.0, cda:0.016, crr:0.02}, maxPw = 0, chartMode = 'spd';
+try { const j = JSON.parse(localStorage.getItem('gsm020pw') || 'null'); if (j && j.m > 0) pwCfg = {...pwCfg, ...j}; } catch (e) {}
+function powerW(spdKmh, acc) {
+  const v = spdKmh / 3.6;
+  return Math.max(0, v * (pwCfg.m * acc + pwCfg.crr * pwCfg.m * G + 0.5 * 1.2 * pwCfg.cda * v * v));
+}
+const hp = w => `(${(w / 745.7).toFixed(2)} hp)`;
+function recalcPower() {
+  maxPw = 0;
+  samples.forEach(x => { x.pw = powerW(x.spd, x.acc); if (x.pw > maxPw) maxPw = x.pw; });
+  laps.forEach(l => { const seg = samples.filter(x => x.t >= l.t0 && x.t <= l.t1); l.maxPw = seg.length ? Math.max(...seg.map(x => x.pw)) : 0; });
+  updateStats(samples[samples.length - 1] || null); drawChart(); lapUi();
+}
+
+function updateStats(s) {
+  $('sSpeed').textContent = (s ? s.spd : 0).toFixed(1);
+  $('sMax').textContent = maxSpd.toFixed(1);
+  $('sAvg').textContent = (samples.length ? samples.reduce((a,x)=>a+x.spd,0) / samples.length : 0).toFixed(1);
+  $('sAcc').textContent = (s ? s.acc / G : 0).toFixed(2);
+  $('sMaxAcc').textContent = maxAcc.toFixed(2);
+  $('sDist').textContent = Math.round(distM).toLocaleString();
+  const sec = s && t0 ? Math.round((s.t - t0) / 1000) : 0;
+  $('sTime').textContent = `${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`;
+  $('lgMax').textContent = maxSpd.toFixed(0);
+  const pw = s && s.pw != null ? s.pw : 0;
+  $('sPw').textContent = Math.round(pw); $('sPwHp').textContent = hp(pw);
+  $('sMaxPw').textContent = Math.round(maxPw); $('sMaxPwHp').textContent = hp(maxPw);
+}
+
+// ---------- chart ----------
+const cv = $('chart');
+let chartPending = false;
+const scheduleChart = () => { if (!chartPending) { chartPending = true; requestAnimationFrame(() => { chartPending = false; drawChart(); }); } };
+function drawChart() {
+  const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0,0,W,H);
+  const pad = {l:34, r:8, t:10, b:20};
+  const pts = samples.length > 1200 ? samples.slice(-1200) : samples;
+  const isPw = chartMode === 'pw', val = x => isPw ? (x.pw || 0) : x.spd;
+  const vmax = isPw ? maxPw : maxSpd, stepN = isPw ? (vmax > 2000 ? 500 : vmax > 400 ? 100 : 50) : 10;
+  const top = Math.max(stepN, Math.ceil(vmax / stepN) * stepN);
+  g.font = '11px system-ui'; g.fillStyle = '#8a96a3'; g.strokeStyle = '#2a313b'; g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.t + (H - pad.t - pad.b) * i / 4;
+    g.beginPath(); g.moveTo(pad.l, y); g.lineTo(W - pad.r, y); g.stroke();
+    g.fillText(String(Math.round(top * (1 - i/4))), 4, y + 4);
+  }
+  if (pts.length < 2) { $('chartInfo').textContent = ''; return; }
+  const ta = pts[0].t, tb = pts[pts.length-1].t, span = Math.max(1, tb - ta);
+  const X = t => pad.l + (W - pad.l - pad.r) * (t - ta) / span;
+  const Y = v => pad.t + (H - pad.t - pad.b) * (1 - v / top);
+  g.lineWidth = 2.5; g.lineJoin = 'round';
+  for (let i = 1; i < pts.length; i++) {
+    g.strokeStyle = isPw ? '#b57cff' : color(pts[i].spd);
+    g.beginPath(); g.moveTo(X(pts[i-1].t), Y(val(pts[i-1]))); g.lineTo(X(pts[i].t), Y(val(pts[i]))); g.stroke();
+  }
+  g.fillStyle = '#8a96a3';
+  g.fillText(`${Math.round(span/1000)} วินาทีล่าสุด`, W - pad.r - 90, H - 5);
+  $('chartInfo').textContent = isPw ? `สูงสุด ${Math.round(maxPw)} W ${hp(maxPw)}` : `สูงสุด ${maxSpd.toFixed(1)} km/h`;
+}
+new ResizeObserver(drawChart).observe(cv);
+
+// ---------- fill positions between phone GPS fixes ----------
+// Each GSM020 sample between two GPS fixes is placed along a Catmull-Rom curve
+// through the fixes, at the fraction of GSM020 distance travelled between them
+// (time is used if the car barely moved). Positions lag about 1-2 s behind live.
+function onFix(f) {
+  if (!samples.length && !fixes.length) { fixes.push({...f, d:0}); return; }
+  const last = samples[samples.length - 1];
+  fixes.push({...f, d: last ? last.dist : 0});
+  if (fixes.length > 400) { fixes.splice(0, fixes.length - 400); }
+  if (fixes.length >= 3) assignSegment(fixes.length - 3);
+}
+function cr(p0, p1, p2, p3, u) {
+  const u2 = u*u, u3 = u2*u;
+  return 0.5 * (2*p1 + (-p0 + p2)*u + (2*p0 - 5*p1 + 4*p2 - p3)*u2 + (-p0 + 3*p1 - 3*p2 + p3)*u3);
+}
+function assignSegment(k) {
+  const P1 = fixes[k], P2 = fixes[k+1], P0 = fixes[k-1] || P1, P3 = fixes[k+2] || P2;
+  const gap = P2.t - P1.t > 5000;          // GPS dropped out: don't invent a path
+  const dd = P2.d - P1.d, dt = Math.max(1, P2.t - P1.t);
+  const placed = [];
+  while (assignIdx < samples.length && samples[assignIdx].t < P2.t) {
+    const smp = samples[assignIdx++];
+    if (smp.t < P1.t || gap) continue;
+    let u = dd > 0.3 ? (smp.dist - P1.d) / dd : (smp.t - P1.t) / dt;
+    u = Math.max(0, Math.min(1, u));
+    smp.lat = cr(P0.lat, P1.lat, P2.lat, P3.lat, u);
+    smp.lon = cr(P0.lon, P1.lon, P2.lon, P3.lon, u);
+    placed.push(smp);
+  }
+  placed.forEach(addMapPoint);
+}
+
+// ---------- map (phone GPS) ----------
+const map = L.map('map', {preferCanvas:true, maxZoom:22, renderer:L.canvas({tolerance:10})}).setView([13.7563,100.5018], 15);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:22, maxNativeZoom:19, attribution:'© OpenStreetMap'}).addTo(map);
+const trackLayer = L.layerGroup().addTo(map);
+const me = L.circleMarker([0,0], {radius:7, color:'#000', weight:2, fillColor:'#fff', fillOpacity:1});
+let drawn = [], lastLabelDist = -1e9, maxPlaced = null, maxMarker = null, nFix = 0;
+map.on('dragstart', () => follow = false);
+// a pinch/zoom by the user also stops following (only the ◎ button turns it back on)
+let progView = false;
+function setViewP(ll, z, o) { progView = true; try { map.setView(ll, z, o); } finally { progView = false; } }
+map.on('zoomstart', () => { if (!progView) { follow = false; if (typeof locUi === 'function') locUi(); } });
+// tap anywhere near the track: show the closest point (dots are small and hard to hit)
+const pickRing = L.circleMarker([0, 0], {radius: 9, color: '#fff', weight: 3, fill: false, interactive: false});
+function nearestDrawn(latlng, maxPx) {
+  const c = map.latLngToContainerPoint(latlng);
+  let best = null, bd = maxPx;
+  for (const d of drawn) {
+    const p = map.latLngToContainerPoint([d.s.lat, d.s.lon]), dd = Math.hypot(p.x - c.x, p.y - c.y);
+    if (dd < bd) { bd = dd; best = d.s; }
+  }
+  return best;
+}
+map.on('click', e => {
+  if (editing) { addPoint(e.latlng.lat, e.latlng.lng, true); editHint(); return; }
+  const s = nearestDrawn(e.latlng, 36);
+  if (!s) { pickRing.remove(); return; }
+  follow = false; locUi();
+  pickRing.setLatLng([s.lat, s.lon]).addTo(map);
+  L.popup({autoPan: true}).setLatLng([s.lat, s.lon]).setContent(pointInfo(s)).openOn(map);
+});
+
+function color(v) {
+  const r = Math.max(0, Math.min(1, maxSpd > 0 ? v / maxSpd : 0));
+  const stops = [[46,204,113],[241,196,15],[230,126,34],[231,76,60]];
+  const x = r * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)), f = x - i;
+  return `rgb(${stops[i].map((a, j) => Math.round(a + (stops[i+1][j] - a) * f))})`;
+}
+// map colouring: by speed, or by longitudinal g (accelerating / coasting / braking)
+let mapColor = 'spd';
+function accColor(acc) {
+  const g = acc / G, mix = (a, b, t) => `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * t))})`;
+  const coast = [201, 180, 88];
+  if (g > 0.05) return mix(coast, [46, 204, 113], Math.min(1, (g - 0.05) / 0.4));
+  if (g < -0.05) return mix(coast, [231, 76, 60], Math.min(1, (-g - 0.05) / 0.4));
+  return `rgb(${coast})`;
+}
+
+// details shown when a point on the track is tapped
+function gInfo(x) {
+  const lon = x.acc / G, lat = x.ay, v = x.spd / 3.6;
+  const r = lat != null && Math.abs(lat) > 0.05 && v > 2 ? v * v / (Math.abs(lat) * G) : null;
+  return {lon, lat, r, tot: lat == null ? Math.abs(lon) : Math.hypot(lon, lat)};
+}
+function pointInfo(x) {
+  const k = gInfo(x);
+  const lonTxt = `${k.lon >= 0 ? '+' : ''}${k.lon.toFixed(2)} g ${k.lon > 0.05 ? '(เร่ง)' : k.lon < -0.05 ? '(เบรก)' : ''}`;
+  const latTxt = k.lat == null ? '-' : `${Math.abs(k.lat).toFixed(2)} g ${k.lat > 0.05 ? 'ซ้าย' : k.lat < -0.05 ? 'ขวา' : '(ตรง)'}`;
+  return `<b>${x.spd.toFixed(1)} km/h</b> · ${new Date(x.t).toLocaleTimeString('th-TH')}<br>` +
+         `แนวยาว ${lonTxt}<br>ด้านข้าง ${latTxt}${k.r ? ` · รัศมีโค้ง ${k.r < 1000 ? k.r.toFixed(0) : '>1000'} m` : ''}<br>` +
+         `แรง G รวม <b>${k.tot.toFixed(2)} g</b><br>ระยะ ${Math.round(x.dist)} m` +
+         (x.us != null ? `<br>${x.us > 0 ? 'อันเดอร์สเตียร์' : 'โอเวอร์สเตียร์'} ${x.us > 0 ? '+' : ''}${x.us.toFixed(1)}°` : '');
+}
+let maxLatG = 0;
+function latColor(x) {
+  if (x.ay == null) return 'rgb(120,130,140)';
+  const r = Math.min(1, Math.abs(x.ay) / Math.max(0.3, maxLatG));
+  const stops = [[46,204,113],[241,196,15],[230,126,34],[231,76,60]];
+  const q = r * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(q)), f = q - i;
+  return `rgb(${stops[i].map((a, j) => Math.round(a + (stops[i+1][j] - a) * f))})`;
+}
+const segColor = x => mapColor === 'acc' ? accColor(x.acc) : mapColor === 'us' ? usColor(x) : mapColor === 'lat' ? latColor(x) : color(x.spd);
+function recolorTrack() { drawn.forEach(d => { const k = segColor(d.s); d.seg && d.seg.setStyle({color:k}); d.dot.setStyle({fillColor:k}); }); }
+// ---- which laps the map shows ----
+let mapView = 'all';
+function viewSets() {                       // [{from, to, faint}] time ranges to draw
+  const lastLap = laps.length ? laps[laps.length - 1] : null;
+  const curFrom = lastCross ? lastCross.t : (lastLap ? lastLap.t1 : -Infinity);
+  const best = laps.length ? laps.reduce((x, l) => l.ms < x.ms ? l : x) : null;
+  if (mapView === 'cur') return [{from: curFrom, to: Infinity}];
+  if (mapView === 'best') return best ? [{from: best.t0, to: best.t1}] : [];
+  if (mapView === 'curbest') return (best ? [{from: best.t0, to: best.t1, faint: true}] : []).concat([{from: curFrom, to: Infinity}]);
+  if (mapView.startsWith('lap')) { const l = laps[Number(mapView.slice(3)) - 1]; return l ? [{from: l.t0, to: l.t1}] : []; }
+  return [{from: -Infinity, to: Infinity}];
+}
+let drawPrev = null;                        // previous point drawn in the same stretch
+function drawPoint(s, faint) {
+  const prev = drawPrev;
+  const c = segColor(s);
+  const seg = prev && s.t - prev.t < 3000 ? L.polyline([[prev.lat,prev.lon],[s.lat,s.lon]], {color:c, weight: faint ? 3 : 5, opacity: faint ? .4 : .9, dashArray: faint ? '6 6' : null, interactive:false}).addTo(trackLayer) : null;
+  const dot = L.circleMarker([s.lat,s.lon], {radius: faint ? 2 : 3, weight:0, fillColor:c, fillOpacity: faint ? .4 : 1, interactive:false}).addTo(trackLayer);
+  drawn.push({s, seg, dot});
+  drawPrev = s;
+  if (faint) return;
+  // speed number every ~25 m along the route
+  if (s.dist - lastLabelDist >= 25) {
+    lastLabelDist = s.dist;
+    L.marker([s.lat, s.lon], {interactive:false, icon:L.divIcon({className:'', iconSize:null,
+      html:`<div class="spdlbl" style="background:${c}">${s.spd.toFixed(0)}</div>`})}).addTo(trackLayer);
+  }
+  // top-speed marker (of what is shown)
+  if (!maxPlaced || s.spd > maxPlaced.spd) {
+    maxPlaced = s;
+    const ic = L.divIcon({className:'', iconSize:null, html:`<div class="spdlbl max">สูงสุด ${s.spd.toFixed(1)}</div>`});
+    if (maxMarker) maxMarker.setLatLng([s.lat, s.lon]).setIcon(ic);
+    else maxMarker = L.marker([s.lat, s.lon], {icon:ic, zIndexOffset:1000, interactive:false}).addTo(map);
+  }
+}
+function renderTrack(fit) {
+  trackLayer.clearLayers(); drawn = []; lastLabelDist = -1e9; maxPlaced = null;
+  if (maxMarker) { maxMarker.remove(); maxMarker = null; }
+  const sets = viewSets(), shown = [];
+  sets.forEach(r => {
+    drawPrev = null;
+    samples.forEach(x => { if (x.lat !== undefined && x.t >= r.from && x.t <= r.to) { drawPoint(x, r.faint); shown.push([x.lat, x.lon]); } });
+  });
+  drawPrev = null;
+  const live = sets[sets.length - 1];
+  if (live && live.to === Infinity) { const pts = drawn.filter(d => !d.s.faintGroup); drawPrev = pts.length ? pts[pts.length - 1].s : null; }
+  drawBrakes();
+  if (typeof ggSoon === 'function') ggSoon();
+  if (fit && shown.length > 1) { follow = false; map.fitBounds(L.latLngBounds(shown).pad(0.15)); }
+  mapInfo();
+}
+function addMapPoint(s) {
+  if (s.lat === undefined) return;
+  if (typeof liveOn !== 'undefined' && liveOn) { placedQ.push(s); if (placedQ.length > 2000) placedQ.splice(0, placedQ.length - 2000); }
+  steerFeed(s);
+  const sets = viewSets(), live = sets[sets.length - 1];
+  if (live && s.t >= live.from && s.t <= live.to) drawPoint(s, !!live.faint);
+  lapFeed(s);
+  brkFeed(s);
+  if (drawn.length % 20 === 0 && mapColor === 'spd') recolorTrack();
+}
+function mapViewOptions() {
+  const sel = $('mapView'); if (!sel) return;
+  const W = runWord();
+  const opts = [['all', `ทุก${W}`], ['cur', `${W}ปัจจุบัน`]];
+  if (laps.length) {
+    opts.push(['curbest', `${W}ปัจจุบัน + ${W}ดีที่สุด (เส้นประ)`], ['best', `${W}ดีที่สุด`]);
+    const best = Math.min(...laps.map(l => l.ms));
+    laps.forEach(l => opts.push([`lap${l.n}`, `${W}ที่ ${l.n} · ${fmtLap(l.ms)}${l.ms === best ? ' ★' : ''}`]));
+  }
+  if (!opts.some(o => o[0] === mapView)) mapView = 'all';
+  sel.innerHTML = opts.map(([v, t]) => `<option value="${v}" ${v === mapView ? 'selected' : ''}>${t}</option>`).join('');
+}
+function setMapView(v, fit) { mapView = v; mapViewOptions(); renderTrack(fit); }
+let gpsErr = null;
+const GPS_MAX_ERR = 50;   // metres; worse fixes are shown but not used for the track
+function mapInfo() {
+  let t;
+  if (demoTimer) t = 'โหมดทดลอง: จำลอง GPS วิ่งรอบสนามวงรี';
+  else if (src === 'esp' && !viewing) t = !espOn ? 'กด "เชื่อมต่อ ESP32" ด้านบน (ตำแหน่งมาจาก GPS ของ ESP32)' : !espLast || !(espLast.flags & 2) ? 'รอ GPS ของ ESP32 จับสัญญาณ ... (ให้เสาอากาศเห็นท้องฟ้า)' : !drawn.length ? 'GPS ของ ESP32 พร้อม กำลังเริ่มวาดเส้นทาง ...' : '';
+  else if (gpsErr) t = gpsErr;
+  else if (gpsWatch === null) t = 'GPS มือถือปิดอยู่ กดปุ่มด้านบนเพื่อเปิด (ต้องเปิดจึงจะมีเส้นทาง)';
+  else if (!gps) t = 'กำลังหาตำแหน่งมือถือ ...';
+  else if (gps.acc > GPS_MAX_ERR) t = `GPS มือถือคลาดเคลื่อน ±${Math.round(gps.acc)} m (ต้องไม่เกิน ${GPS_MAX_ERR} m) ออกไปที่โล่ง`;
+  else if (!samples.length) t = src === 'phone' ? (phoneRec ? `GPS มือถือ ±${Math.round(gps.acc)} m พร้อม เริ่มเคลื่อนที่ได้เลย` : 'กด "เริ่มบันทึก (GPS มือถือ)" ด้านบน') : `GPS มือถือ ±${Math.round(gps.acc)} m พร้อมแล้ว รอ GSM020 จับสัญญาณ (ไฟเขียว)`;
+  else if (!drawn.length) t = `GPS มือถือ ±${Math.round(gps.acc)} m กำลังเริ่มวาดเส้นทาง ...`;
+  else t = '';
+  $('mapInfo').textContent = t;
+}
+function startGps() {
+  if (gpsWatch !== null || demoTimer) return;
+  if (!navigator.geolocation) { msg('เบราว์เซอร์นี้ใช้ตำแหน่งไม่ได้'); return; }
+  gpsErr = null;
+  gpsWatch = navigator.geolocation.watchPosition(p => {
+    gpsErr = null;
+    gps = {lat:p.coords.latitude, lon:p.coords.longitude, t:Date.now(), acc:p.coords.accuracy};
+    me.setLatLng([gps.lat, gps.lon]).addTo(map);
+    if (src === 'phone') phoneSample(p);
+    else if (src !== 'esp' && gps.acc <= GPS_MAX_ERR) { nFix++; onFix(gps); }
+    if (wantCenter) { wantCenter = false; setViewP([gps.lat, gps.lon], Math.max(map.getZoom(), 18)); }
+    else if (follow) setViewP([gps.lat, gps.lon], Math.max(map.getZoom(), 17), {animate:false});
+    mapInfo();
+  }, e => {
+    if (e.code === 1) {            // permission denied or prompt dismissed: stop and explain
+      gpsErr = 'Chrome ยังไม่ได้รับสิทธิ์ใช้ตำแหน่ง: แตะไอคอนหน้าลิงก์ด้านบน > สิทธิ์ > ตำแหน่ง > อนุญาต แล้วกดปุ่ม GPS อีกครั้ง';
+      stopGps(true);
+    } else if (e.code === 2) {
+      gpsErr = 'มือถือหาตำแหน่งไม่ได้: เปิด "ตำแหน่ง (Location)" ที่แถบด้านบนของมือถือ';
+    } else {
+      gpsErr = 'ยังหาตำแหน่งไม่เจอ: ลองออกไปที่โล่ง หรือเปิด "ตำแหน่งที่แม่นยำ" ให้ Chrome';
+    }
+    mapInfo();
+  },
+     {enableHighAccuracy:true, maximumAge:0, timeout:15000});
+  $('btnGps').textContent = 'ใช้ GPS มือถือ: เปิด'; $('btnGps').classList.add('on');
+  mapInfo();
+}
+function stopGps(keepErr) {
+  if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
+  gpsWatch = null; gps = null; me.remove();
+  if (!keepErr) gpsErr = null;
+  $('btnGps').textContent = 'ใช้ GPS มือถือ: ปิด'; $('btnGps').classList.remove('on');
+  mapInfo();
+}
+$('btnGps').onclick = () => gpsWatch !== null ? stopGps() : startGps();
+
+setInterval(mapInfo, 1000);
+
+// ---------- "go to my position" button on the map ----------
+let wantCenter = false;
+const LocCtl = L.Control.extend({
+  options: {position: 'topleft'},
+  onAdd() {
+    const b = L.DomUtil.create('button', 'locbtn');
+    b.id = 'btnLoc'; b.type = 'button'; b.title = 'ไปที่ตำแหน่งของฉัน'; b.setAttribute('aria-label', 'ไปที่ตำแหน่งของฉัน');
+    b.textContent = '◎';
+    L.DomEvent.disableClickPropagation(b);
+    L.DomEvent.on(b, 'click', goToMe);
+    return b;
+  }
+});
+new LocCtl().addTo(map);
+// ---------- full-screen map with lap / speed overlay ----------
+let mapFullWake = null;
+const FullCtl = L.Control.extend({
+  options: {position: 'topleft'},
+  onAdd() {
+    const b = L.DomUtil.create('button', 'fullbtn');
+    b.id = 'btnMapFull'; b.type = 'button'; b.title = 'ขยายแผนที่เต็มจอ'; b.setAttribute('aria-label', 'ขยายแผนที่เต็มจอ'); b.textContent = '⛶';
+    L.DomEvent.disableClickPropagation(b);
+    L.DomEvent.on(b, 'click', toggleMapFull);
+    return b;
+  }
+});
+new FullCtl().addTo(map);
+async function toggleMapFull() {
+  const w = $('mapWrap'), on = !w.classList.contains('full');
+  w.classList.toggle('full', on);
+  const b = document.getElementById('btnMapFull'); if (b) { b.textContent = on ? '✕' : '⛶'; b.title = on ? 'ย่อแผนที่' : 'ขยายแผนที่เต็มจอ'; }
+  try { if (on) await w.requestFullscreen(); else if (document.fullscreenElement) await document.exitFullscreen(); } catch (e) {}
+  try { if (on) mapFullWake = await navigator.wakeLock.request('screen'); else if (mapFullWake) { await mapFullWake.release(); mapFullWake = null; } } catch (e) {}
+  setTimeout(() => { map.invalidateSize(); if (on) hudTick(); }, 120);
+}
+document.addEventListener('fullscreenchange', () => {   // system back / swipe leaves fullscreen: shrink the map too
+  if (!document.fullscreenElement && $('mapWrap').classList.contains('full')) toggleMapFull();
+});
+function hudTick() {
+  if (!$('mapWrap').classList.contains('full')) return;
+  const W = typeof runWord === 'function' ? runWord() : 'รอบ';
+  const timing = typeof tPts !== 'undefined' && tPts.length > 0;
+  $('hLapNo').textContent = pbCur ? (pbCur.lap ? `${W}ที่ ${pbCur.lap.n}` : 'นอกรอบจับเวลา') : !timing ? 'ยังไม่ได้ตั้งจุดสตาร์ท' : lastCross ? `${W}ที่ ${laps.length + 1}` : (tMode === 'rally' ? 'รอออกสตาร์ท' : 'รอผ่านจุดสตาร์ท');
+  $('hCur').textContent = $('lapCur').textContent;
+  const d = pbCur ? (pbCur.lap ? pbCur.lap.delta : null) : liveDelta();
+  $('hDLbl').textContent = refMode === 'best' ? 'ต่างจากดีสุด' : `ต่างจาก${W}ก่อน`;
+  $('hD').textContent = d == null ? '-' : fmtDelta(d);
+  $('hD').className = 'big ' + (d == null ? '' : d < 0 ? 'neg' : d > 0 ? 'pos' : '');
+  $('hLast').textContent = $('lapLast').textContent;
+  $('hBest').textContent = $('lapBest').textContent;
+  $('hSecs').innerHTML = $('secNow').innerHTML;
+  $('hSecs').style.display = $('secNow').innerHTML ? '' : 'none';
+  const s = pbCur || samples[samples.length - 1];
+  $('hSpd').textContent = s ? s.spd.toFixed(0) : '0';
+  $('hMax').textContent = maxSpd.toFixed(0);
+  $('hG').textContent = s ? (s.acc / G).toFixed(2) : '0.00';
+  $('hG').className = 'mid ' + (s && s.acc / G < -0.05 ? 'pos' : s && s.acc / G > 0.05 ? 'neg' : '');
+  $('hPw').textContent = s && s.pw != null ? Math.round(s.pw) : '0';
+}
+setInterval(hudTick, 100);
+function goToMe() {
+  follow = !editing;                        // keep following the phone, except while placing points
+  if (gps) { setViewP([gps.lat, gps.lon], Math.max(map.getZoom(), 18)); locUi(); return; }
+  wantCenter = true;                        // no fix yet: centre as soon as one arrives
+  if (gpsWatch === null) startGps();
+  $('mapInfo').textContent = 'กำลังหาตำแหน่งของคุณ ...';
+  locUi();
+}
+function locUi() { const b = document.getElementById('btnLoc'); if (b) b.classList.toggle('on', !!follow && gpsWatch !== null); }
+map.on('dragstart', () => setTimeout(locUi, 0));
+setInterval(locUi, 1000);
+
+// ---------- raw log ----------
+let rawLines = [];
+function logRaw(tag, bytes) {
+  const hex = [...bytes].map(b=>b.toString(16).padStart(2,'0')).join(' ');
+  rawLines.unshift(`${new Date().toLocaleTimeString('th-TH')} ${tag} ${hex}`);
+  if (rawLines.length > 60) rawLines.length = 60;
+  $('raw').textContent = rawLines.join('\n');
+}
+
+// ---------- GSM020 battery ----------
+let batLvl = null, batStd = null;   // batStd: value from the standard BLE Battery Service, if the device has one
+function showBat(v) {
+  if (!(v >= 0 && v <= 100)) return;
+  batLvl = v;
+  $('sBat').style.display = '';
+  $('sBatV').textContent = v;
+  $('sBat').style.color = v <= 15 ? 'var(--bad)' : v <= 30 ? 'var(--warn)' : '';
+  if (v <= 15 && !showBat.warned) { showBat.warned = true; msg('แบตเตอรี่ GSM020 เหลือ ' + v + '% ควรชาร์จ'); }
+}
+async function readStdBattery(server) {
+  try {
+    const c = await (await server.getPrimaryService('battery_service')).getCharacteristic('battery_level');
+    const upd = v => { batStd = v.getUint8(0); showBat(batStd); };
+    upd(await c.readValue());
+    try { c.addEventListener('characteristicvaluechanged', e => upd(e.target.value)); await c.startNotifications(); }
+    catch (e) { setInterval(async () => { try { if (device && device.gatt.connected) upd(await c.readValue()); } catch (e) {} }, 60000); }
+    logRaw('แบตเตอรี่ (มาตรฐาน)', new Uint8Array([batStd]));
+  } catch (e) { /* no standard battery service: use byte 11 of the live record */ }
+}
+
+// ---------- bluetooth ----------
+let device = null, polling = false, demoTimer = null;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function connect() {
+  if (viewing) closeView();
+  if (!navigator.bluetooth) { msg('เบราว์เซอร์นี้ใช้บลูทูธไม่ได้: เปิดลิงก์ https ใน Chrome บน Android'); return; }
+  stopAll();
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{namePrefix:'GPSspeed'}, {namePrefix:'GNSS'}, {namePrefix:'GSM'}, {services:[SVC]}],
+      optionalServices: [SVC, 'battery_service']
+    });
+  } catch (e) { msg('ยังไม่ได้เลือกอุปกรณ์: ' + e.message); return; }
+  $('devName').textContent = device.name || '';
+  device.addEventListener('gattserverdisconnected', () => {
+    polling = false; $('dot').classList.remove('on');
+    if (device) msg('การเชื่อมต่อหลุด กดเชื่อมต่อใหม่ได้');
+  });
+  try {
+    msg('กำลังเชื่อมต่อ ...');
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SVC);
+    const chars = await svc.getCharacteristics();
+    batStd = null; showBat.warned = false;
+    await readStdBattery(server);
+    // 1) notifications (command replies)
+    try {
+      const n = await svc.getCharacteristic(CH_NOTIFY);
+      n.addEventListener('characteristicvaluechanged', e => logRaw('ตอบกลับ', new Uint8Array(e.target.value.buffer)));
+      await n.startNotifications();
+    } catch (e) { logRaw('notify ไม่ได้', new Uint8Array()); }
+    // 2) start command (time sync) - this is what wakes the GSM020 up
+    const w = await svc.getCharacteristic(CH_WRITE);
+    const cmd = timeSyncCmd();
+    if (w.writeValueWithResponse && w.properties.write) await w.writeValueWithResponse(cmd);
+    else await w.writeValueWithoutResponse(cmd);
+    logRaw('ส่งคำสั่ง', cmd);
+    await sleep(500);
+    // 3) find the characteristic that returns the 16-byte live record
+    let liveCh = null;
+    for (let attempt = 0; attempt < 4 && !liveCh; attempt++) {
+      for (const c of chars) {
+        if (!c.properties.read) continue;
+        try {
+          const v = new Uint8Array((await c.readValue()).buffer);
+          logRaw('อ่าน ' + c.uuid.slice(4,8), v);
+          if (isLive(v)) { liveCh = c; break; }
+        } catch (e) {}
+      }
+      if (!liveCh) await sleep(700);
+    }
+    if (!liveCh) { msg('เชื่อมต่อได้ แต่ยังไม่พบช่องข้อมูลความเร็ว ลองกดหยุดแล้วเชื่อมต่อใหม่'); return; }
+    $('dot').classList.add('on');
+    startGps();   // ask for location only after the Bluetooth chooser has closed
+    msg('เชื่อมต่อแล้ว ' + (samples.length ? '' : 'รอไฟเขียว (GNSS) ที่เครื่อง'));
+    // 4) poll like RC Gears does
+    polling = true;
+    let n = 0;
+    while (polling && device && device.gatt.connected) {
+      const started = performance.now();
+      try {
+        const v = new Uint8Array((await liveCh.readValue()).buffer);
+        if (++n % 10 === 0) logRaw('ข้อมูล', v);
+        if (isLive(v)) { onLive(decodeLive(v)); if (samples.length === 1) msg('กำลังบันทึก'); }
+      } catch (e) { await sleep(300); }
+      const wait = 100 - (performance.now() - started);
+      if (wait > 0) await sleep(wait);
+    }
+  } catch (e) {
+    msg('เชื่อมต่อไม่สำเร็จ: ' + e.message + ' (ปิดแอป RC Gears ให้สนิทก่อน)');
+  }
+}
+
+function stopAll() {
+  polling = false; phoneRec = false;
+  espStop();
+  if (demoTimer) { clearInterval(demoTimer); demoTimer = null; me.remove(); tPts = loadPts(tMode); laps = []; resetRunState(); drawPts(); lapUi(); }
+  const d = device; device = null;
+  if (d && d.gatt.connected) d.gatt.disconnect();
+  $('dot').classList.remove('on');
+}
+
+// ---------- keep the screen on while recording ----------
+// A web page stops getting Bluetooth/GPS data when the screen turns off, so hold a wake lock while recording
+// (the browser drops it whenever the page is hidden; it is taken again when the page comes back).
+let recWake = null, recHiddenAt = null;
+const recording = () => !!(polling || phoneRec || demoTimer || espOn);
+async function recWakeCheck() {
+  const want = recording() && document.visibilityState === 'visible';
+  if (want && !recWake && navigator.wakeLock) {
+    try { recWake = await navigator.wakeLock.request('screen'); recWake.addEventListener('release', () => { recWake = null; }); } catch (e) {}
+  } else if (!recording() && recWake) { try { await recWake.release(); } catch (e) {} recWake = null; }
+}
+setInterval(recWakeCheck, 2000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { if (recording()) recHiddenAt = Date.now(); return; }
+  recWakeCheck();
+  if (recHiddenAt) {
+    const sec = Math.round((Date.now() - recHiddenAt) / 1000); recHiddenAt = null;
+    if (sec >= 3) msg(`⚠️ หน้าจอดับหรือสลับแอปไป ${sec} วินาที ข้อมูลช่วงนั้นอาจขาดหาย ระหว่างบันทึกให้เปิดหน้านี้ค้างไว้`);
+  }
+});
+
+$('btnConnect').onclick = () => src === 'phone' ? startPhone() : src === 'esp' ? connectEsp() : connect();
+srcUi();
+$('btnStop').onclick = () => { stopAll(); msg('หยุดแล้ว'); };
+$('btnClear').onclick = () => { resetRun(); msg('เริ่มรอบใหม่'); };
+// demo: car laps an oval (2 x 60 m straights, 20 m radius bends) around the map centre
+function ovalPoint(dm, c0) {
+  const L1 = 60, R = 20, per = 2*L1 + 2*Math.PI*R;
+  let d = dm % per, x, y;
+  if (d < L1) { x = -L1/2 + d; y = -R; }
+  else if ((d -= L1) < Math.PI*R) { const a = -Math.PI/2 + d/R; x = L1/2 + R*Math.cos(a); y = R*Math.sin(a); }
+  else if ((d -= Math.PI*R) < L1) { x = L1/2 - d; y = R; }
+  else { d -= L1; const a = Math.PI/2 + d/R; x = -L1/2 + R*Math.cos(a); y = R*Math.sin(a); }
+  const mLat = 111320, mLon = 111320 * Math.cos(c0.lat * Math.PI/180);
+  return {lat: c0.lat + y/mLat, lon: c0.lng + x/mLon};
+}
+$('btnDemo').onclick = () => {
+  if (viewing) closeView();
+  stopAll(); stopGps(); resetRun(); $('dot').classList.add('on');
+  msg('โหมดทดลอง: ข้อมูลจำลองรูปแบบเดียวกับ GSM020 พร้อม GPS จำลอง');
+  const c0 = map.getCenter();
+  map.setView(c0, 18, {animate:false}); follow = false;
+  // demo timing points for the current mode (not saved; your own points come back when you stop)
+  const at = m => { const q = ovalPoint(m, c0); return {lat:q.lat, lon:q.lon, r:Number($('lapR').value)}; };
+  tPts = tMode === 'rally' ? [at(10), at(120), at(230)] : tMode === 'simple' ? [at(30)] : [at(30), at(110), at(190)];
+  laps = []; resetRunState(); drawPts(); lapUi();
+  let k = 0, dist = 0, demoSpd = 28;
+  demoTimer = setInterval(() => {
+    k++;
+    // slower in the bends, faster on the straights
+    const per = 120 + 2*Math.PI*20, d = (dist/10) % per;
+    const bend = (d > 60 && d < 60 + Math.PI*20) || d > 120 + Math.PI*20;
+    // realistic car: accelerate ~2 m/s^2, brake ~4 m/s^2 towards the target speed
+    const target = (bend ? 28 : 57) + Math.random() * 2;
+    demoSpd += Math.max(-3.6, Math.min(1.8, target - demoSpd));
+    const spd = Math.max(0, demoSpd);
+    dist += spd / 3.6 * 0.25 * 10;
+    const sp = Math.round(spd * 100), ds = Math.round(dist) & 0xffff;
+    onLive(decodeLive([6,1,12,0,0,0,0, sp>>8, sp&0xff, ds>>8, ds&0xff, 0x4d,0xf0,0,0,0]));
+    if (k % 4 === 0) {                                   // phone GPS: 1 fix per second, ~1 m noise
+      const p = ovalPoint(dist/10, c0), n = () => (Math.random() - 0.5) * 1.5e-5;
+      const f = {lat:p.lat + n(), lon:p.lon + n(), t:Date.now(), acc:4};
+      me.setLatLng([f.lat, f.lon]).addTo(map);
+      onFix(f);
+    }
+  }, 250);
+  mapInfo();
+};
+$('btnCsv').onclick = () => {
+  if (!samples.length) { msg('ยังไม่มีข้อมูล'); return; }
+  const f = (v, d) => v == null ? '' : v.toFixed(d);
+  const csv = 'time,speed_kmh,accel_ms2,accel_g,distance_m,power_w,lat,lon,steer_wheel_deg,lateral_g,yaw_dps,understeer_deg,roll_deg,pitch_deg,slip_deg\n' + samples.map(s =>
+    `${new Date(s.t).toISOString()},${s.spd.toFixed(2)},${s.acc.toFixed(3)},${(s.acc/G).toFixed(3)},${s.dist.toFixed(1)},${Math.round(s.pw || 0)},${s.lat ?? ''},${s.lon ?? ''},${f(s.sw, 1)},${f(s.ay, 3)},${f(s.yaw, 1)},${f(s.us, 2)},${f(s.roll, 2)},${f(s.pitch, 2)},${f(s.slip, 2)}`).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
+  a.download = `gsm020_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.csv`;
+  a.click();
+};
+// ---------- ESP32 CarLogger (GPS M10 + body IMU + steering IMU), see esp32_carlogger/README.md ----------
+// 42-byte little-endian packet at 25 Hz on one notify characteristic. Steering is RIGHT + in the packet,
+// LEFT + in this app. A sample (map point) is made for every new GPS fix (10 Hz); the IMU values are
+// averaged over the packets since the previous fix.
+const ESP_SVC = 'c0de0001-7c3a-4c2e-9a51-3f2b8e6d1a00', ESP_DATA = 'c0de0002-7c3a-4c2e-9a51-3f2b8e6d1a00', ESP_CMD = 'c0de0003-7c3a-4c2e-9a51-3f2b8e6d1a00';
+const EF = {GPS_NEW: 1, FIX: 2, STEER_CAL: 4, BODY: 8, STEER: 16, REPLAY: 32, LEARN: 64, LEVEL: 128};
+let espDev = null, espOn = false, espCmdCh = null, espLast = null, espBase = null, espHold = [];
+let espSteerNow = null, espSteerAt = 0, espAvg = null, espN = 0, espGpsN = 0, espHz = 0, espHzT = 0, espBad = 0, espLastGpsT = null;
+const espSteerOk = () => espOn && espSteerNow != null && Date.now() - espSteerAt < 1000;
+function crc16(b, n) {
+  let c = 0xffff;
+  for (let i = 0; i < n; i++) { c ^= b[i] << 8; for (let k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xffff : (c << 1) & 0xffff; }
+  return c;
+}
+function espParse(dv) {
+  if (dv.byteLength < 42) return null;
+  const b = new Uint8Array(dv.buffer, dv.byteOffset, 42);
+  if (b[0] !== 0xaa || b[1] !== 1 || crc16(b, 40) !== dv.getUint16(40, true)) return null;
+  return {
+    seq: dv.getUint16(2, true), ms: dv.getUint32(4, true),
+    steer: -dv.getInt16(8, true) / 10,                          // -> left +
+    yaw: dv.getInt16(10, true) / 100,                           // deg/s, left +
+    ax: dv.getInt16(12, true) / 1000, ay: dv.getInt16(14, true) / 1000, az: dv.getInt16(16, true) / 1000,
+    roll: dv.getInt16(18, true) / 100, pitch: dv.getInt16(20, true) / 100, hdg: dv.getUint16(22, true) / 100,
+    lat: dv.getInt32(24, true) / 1e7, lon: dv.getInt32(28, true) / 1e7,
+    spd: dv.getUint16(32, true) / 100, course: dv.getUint16(34, true) / 100,
+    sats: b[36], flags: b[37], slip: dv.getInt16(38, true) / 100,
+  };
+}
+function espPacket(dv, raw) {
+  const p = espParse(dv);
+  if (!p) { if (++espBad % 25 === 1) { logRaw('ESP32 แพ็กเก็ตเสีย', raw); if (dv.byteLength < 42) msg(`ESP32 ส่งข้อมูลมา ${dv.byteLength} ไบต์ (ต้อง 42) ลองหยุดแล้วเชื่อมต่อใหม่`); } return; }
+  if (viewing) return;
+  if (++espN % 25 === 0) logRaw('ESP32', raw);
+  const now = Date.now(), replay = !!(p.flags & EF.REPLAY);
+  if (espLast && p.ms + 5000 < espLast.ms) { espBase = null; espHold = []; espAvg = null; espLastGpsT = null; }   // board restarted
+  if (!replay) {                                               // device clock -> phone clock (smallest delay wins, creeps up slowly)
+    const d = now - p.ms;
+    espBase = espBase == null || d < espBase ? d : espBase + Math.min(d - espBase, 0.05);
+  }
+  if (espBase == null) { if (espHold.length < 2000) espHold.push(p); return; }
+  if (espHold.length) { const h = espHold; espHold = []; h.forEach(espUse); }
+  espUse(p);
+}
+function espUse(p) {
+  const t = espBase + p.ms, last = samples[samples.length - 1];
+  if (p.flags & EF.REPLAY && !last) return;                     // data from before this run: skip
+  if (last && t <= last.t) return;                              // out of order / duplicate
+  espLast = p;
+  const steerOk = (p.flags & EF.STEER) && (p.flags & EF.STEER_CAL);
+  if (steerOk) { espSteerNow = p.steer; espSteerAt = Date.now(); stHist.push([t, p.steer]); if (stHist.length > 3000) stHist.splice(0, 1000); }
+  const body = !!(p.flags & EF.BODY);
+  if (!espAvg) espAvg = {n: 0, yaw: 0, ax: 0, ay: 0, roll: 0, pitch: 0, sw: 0, nsw: 0};
+  const a = espAvg; a.n++; a.yaw += p.yaw; a.ax += p.ax; a.ay += p.ay; a.roll += p.roll; a.pitch += p.pitch;
+  if (steerOk) { a.sw += p.steer; a.nsw++; }
+  if (!(p.flags & EF.GPS_NEW)) return;
+  espGpsN++;
+  if (!(p.flags & EF.FIX)) { espAvg = null; return; }
+  if (t0 === null) t0 = t;
+  if (last && espLastGpsT != null && t - espLastGpsT < 2000) distM += (p.spd + last.spd) / 2 / 3.6 * (t - espLastGpsT) / 1000;
+  espLastGpsT = t;
+  const k = 1 / a.n, extra = {};
+  if (body) Object.assign(extra, {imuYaw: a.yaw * k, imuAy: a.ay * k, imuAx: a.ax * k, roll: a.roll * k, pitch: a.pitch * k, slip: p.spd > 15 ? p.slip : null});
+  if (a.nsw) extra.swEsp = a.sw / a.nsw;
+  espAvg = null;
+  ingest(t, p.spd, distM, {lat: p.lat, lon: p.lon}, 0.5, extra);
+  if (samples.length === 1) msg('กำลังบันทึก (ESP32)');
+  if (!replay(p)) {
+    me.setLatLng([p.lat, p.lon]).addTo(map);
+    if (wantCenter) { wantCenter = false; setViewP([p.lat, p.lon], Math.max(map.getZoom(), 18)); }
+    else if (follow) setViewP([p.lat, p.lon], Math.max(map.getZoom(), 17), {animate: false});
+  }
+}
+const replay = p => !!(p.flags & EF.REPLAY);
+async function connectEsp() {
+  if (viewing) closeView();
+  if (!navigator.bluetooth) { msg('เบราว์เซอร์นี้ใช้บลูทูธไม่ได้: เปิดลิงก์ https ใน Chrome บน Android'); return; }
+  stopAll(); stopGps();
+  let dev;
+  try { dev = await navigator.bluetooth.requestDevice({filters: [{namePrefix: 'CarLogger'}], optionalServices: [ESP_SVC]}); }
+  catch (e) { msg('ยังไม่ได้เลือกอุปกรณ์: ' + e.message); return; }
+  espDev = dev; $('devName').textContent = dev.name || '';
+  dev.addEventListener('gattserverdisconnected', () => {
+    if (espDev !== dev) return;
+    espOn = false; espCmdCh = null; $('dot').classList.remove('on'); espUi();
+    msg('ESP32 หลุดการเชื่อมต่อ กำลังต่อใหม่ ... (ข้อมูลช่วงที่หลุด บอร์ดเก็บไว้ส่งย้อนหลังได้ 60 วินาที)');
+    setTimeout(() => { if (espDev === dev) espOpen(dev).catch(() => msg('ต่อ ESP32 ใหม่ไม่สำเร็จ กด "เชื่อมต่อ ESP32" อีกครั้ง')); }, 1000);
+  });
+  try { await espOpen(dev); }
+  catch (e) { msg('เชื่อมต่อ ESP32 ไม่สำเร็จ: ' + e.message); }
+}
+async function espOpen(dev) {
+  msg('กำลังเชื่อมต่อ ESP32 ...');
+  const server = await dev.gatt.connect();
+  const svc = await server.getPrimaryService(ESP_SVC);
+  const data = await svc.getCharacteristic(ESP_DATA);
+  espCmdCh = await svc.getCharacteristic(ESP_CMD);
+  data.addEventListener('characteristicvaluechanged', e => { const dv = e.target.value; espPacket(dv, new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength)); });
+  await data.startNotifications();
+  espOn = true; espHold = []; espAvg = null;
+  $('dot').classList.add('on'); espUi();
+  msg('เชื่อมต่อ ESP32 แล้ว ' + (samples.length ? '' : 'รอ GPS จับสัญญาณ'));
+}
+function espStop() {
+  const d = espDev; espDev = null; espOn = false; espCmdCh = null; espSteerNow = null; espBase = null; espHold = []; espAvg = null; espLastGpsT = null;
+  if (d && d.gatt.connected) d.gatt.disconnect();
+  if (typeof espUi === 'function' && $('espBox')) espUi();
+}
+async function espCmd(c, text) {
+  if (!espCmdCh) { $('eStatus').textContent = 'ยังไม่ได้เชื่อมต่อ ESP32'; return; }
+  try { await espCmdCh.writeValueWithResponse(new Uint8Array([c])); $('eStatus').textContent = text; }
+  catch (e) { $('eStatus').textContent = 'ส่งคำสั่งไม่สำเร็จ: ' + e.message; }
+}
+$('eLevel').onclick = () => espCmd(0x03, 'กำลังตั้งระดับตัวรถ ห้ามขยับรถ 2 วินาที ...');
+$('eLearn').onclick = () => espCmd(0x02, 'จอดนิ่ง หมุนพวงมาลัยไปทางขวาก่อน แล้วหมุนซ้าย-ขวาจนสุดสัก 1–2 รอบ จนช่อง "IMU พวงมาลัย" ขึ้นว่าเรียนรู้แล้ว');
+$('eZero').onclick = () => espCmd(0x01, 'ตั้งศูนย์พวงมาลัยแล้ว');
+let espGpsHz = 10;
+try { espGpsHz = +localStorage.getItem('espGpsHz') || 10; } catch (e) {}
+const espGhzUi = () => document.querySelectorAll('[data-ghz]').forEach(b => b.classList.toggle('sel', +b.dataset.ghz === espGpsHz));
+document.querySelectorAll('[data-ghz]').forEach(b => b.onclick = async () => {
+  const hz = +b.dataset.ghz;
+  await espCmd(0x20 + hz, `ตั้งความถี่ GPS เป็น ${hz} Hz แล้ว รอ GPS รีสตาร์ตสักครู่ ดูค่าจริงในช่อง GPS`);
+  if (espCmdCh) { espGpsHz = hz; try { localStorage.setItem('espGpsHz', hz); } catch (e) {} espGhzUi(); }
+});
+espGhzUi();
+$('eForget').onclick = () => { if (confirm('ล้างค่าปรับเทียบทั้งหมดในบอร์ด ESP32?')) espCmd(0x7f, 'ล้างค่าแล้ว ทำขั้น ①–③ ใหม่'); };
+const espFmt = (v, d, u) => v == null ? '-' : `${v.toFixed(d)}${u}`;
+function espUi() {
+  const p = espOn ? espLast : null, f = p ? p.flags : 0;
+  $('eGps').textContent = !p ? '-' : f & EF.FIX ? `${p.sats} ดวง · ${espHz} Hz` : `รอสัญญาณ (${p.sats} ดวง)`;
+  $('eGps').style.color = p && f & EF.FIX ? 'var(--ok)' : '';
+  $('eBody').textContent = !p ? '-' : !(f & EF.BODY) ? 'ไม่พบ / กำลังเริ่ม' : f & EF.LEVEL ? 'ปกติ' : 'ปกติ · ยังไม่ตั้งระดับ';
+  $('eSteer').textContent = !p ? '-' : !(f & EF.STEER) ? 'ไม่พบ' : f & EF.LEARN ? 'กำลังเรียนรู้แกน ...' : f & EF.STEER_CAL ? `ปกติ · ${sideTxt(p.steer)}` : 'ยังไม่ปรับเทียบ (ทำ ② และ ③)';
+  const body = p && f & EF.BODY;
+  $('eRoll').textContent = body ? `${Math.abs(p.roll).toFixed(1)}° ${p.roll > 0.3 ? 'ขวาลง' : p.roll < -0.3 ? 'ซ้ายลง' : ''}` : '-';
+  $('ePitch').textContent = body ? `${Math.abs(p.pitch).toFixed(1)}° ${p.pitch > 0.3 ? 'หน้าเชิด' : p.pitch < -0.3 ? 'หน้าทิ่ม' : ''}` : '-';
+  $('eYaw').textContent = body ? espFmt(p.yaw, 1, ' °/s') : '-';
+  $('eSlip').textContent = body && p.spd > 15 && f & EF.FIX ? espFmt(p.slip, 1, '°') : '-';
+  ['eLevel', 'eLearn', 'eZero', 'eForget'].forEach(id => $(id).disabled = !espOn);
+  document.querySelectorAll('[data-ghz]').forEach(b => b.disabled = !espOn);
+}
+setInterval(() => {
+  const now = Date.now();
+  if (now - espHzT >= 2000) { espHz = espHzT ? Math.round(espGpsN * 1000 / (now - espHzT)) : 0; espGpsN = 0; espHzT = now; }
+  if (src !== 'esp' || viewing) return;
+  espUi();
+  const p = espLast;
+  if (!espOn || !p) return;
+  $('sSats').textContent = p.sats; $('sBat').style.display = 'none';
+  const fixed = !!(p.flags & EF.FIX);
+  $('sFix').textContent = fixed ? 'GNSS พร้อม (ESP32)' : 'รอสัญญาณ (ESP32)...';
+  $('sFix').style.color = fixed ? 'var(--ok)' : 'var(--warn)';
+}, 250);
+espUi();
+// ---------- lap / stage timing with sectors ----------
+// Timing points are circles on the map, passed in order.
+//   Circuit: [start/finish, sector point 1, sector point 2, ...]  -> laps, sectors = points
+//   Rally:   [start, split 1, split 2, ..., finish]              -> one timed run per pass
+// A point is "passed" when the car leaves its circle; the passing moment is the closest
+// approach inside the circle, or the launch moment if the car was standing in it.
+const MIN_LAP_M = 20, MIN_LAP_MS = 3000;
+let tMode = 'circuit', tPts = [], ptLayer = null;
+let lastCross = null, secStart = null, curSecs = [], nextIdx = 0, laps = [];
+let ptState = [];   // per point: {in, minD, minS, stopS}
+const loadPts = m => { try { const a = JSON.parse(localStorage.getItem('gsm020pts_' + m) || '[]'); return Array.isArray(a) ? a.filter(p => isFinite(p.lat)) : []; } catch (e) { return []; } };
+const savePts = () => { try { localStorage.setItem('gsm020pts_' + tMode, JSON.stringify(tPts)); localStorage.setItem('gsm020mode', tMode); } catch (e) {} };
+try { const m = localStorage.getItem('gsm020mode'); tMode = ['simple', 'circuit', 'rally'].includes(m) ? m : 'simple'; } catch (e) {}
+const isCircuit = () => tMode !== 'rally';
+tPts = loadPts(tMode);
+try {   // carry over a start point saved by the previous version
+  const old = JSON.parse(localStorage.getItem('gsm020start') || 'null');
+  if (old && isFinite(old.lat) && !loadPts('simple').length) { localStorage.setItem('gsm020pts_simple', JSON.stringify([{lat:old.lat, lon:old.lon, r:old.r || 8}])); if (tMode === 'simple') tPts = loadPts('simple'); }
+} catch (e) {}
+const fmtLap = ms => { if (ms == null) return '-'; const t = Math.round(ms / 10) / 100, m = Math.floor(t / 60); return `${m}:${(t - m*60).toFixed(2).padStart(5,'0')}`; };
+function distM2(a, b) {
+  const R = 6371000, k = Math.PI/180, dLat = (b.lat-a.lat)*k, dLon = (b.lon-a.lon)*k;
+  const h = Math.sin(dLat/2)**2 + Math.cos(a.lat*k)*Math.cos(b.lat*k)*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+const rallyReady = () => tMode === 'rally' && tPts.length >= 2;
+const nSectors = () => isCircuit() ? (tPts.length > 1 ? tPts.length : 0) : (tPts.length >= 2 ? tPts.length - 1 : 0);
+const runWord = () => tMode === 'rally' ? 'รัน' : 'รอบ';
+function ptLabel(i) {
+  if (isCircuit()) return i === 0 ? '🏁 สตาร์ท/เส้นชัย' : `S${i}|S${i+1}`;
+  if (i === 0) return '🚩 สตาร์ท';
+  if (i === tPts.length - 1 && tPts.length >= 2) return '🏁 เส้นชัย';
+  return `จุดแบ่ง ${i}`;
+}
+function drawPts() {
+  if (ptLayer) ptLayer.remove();
+  ptLayer = L.layerGroup().addTo(map);
+  tPts.forEach((p, i) => {
+    L.circle([p.lat, p.lon], {radius:p.r, color:'#fff', weight:2, dashArray:'6 5', fillColor:'#fff', fillOpacity:0.12, interactive:false}).addTo(ptLayer);
+    const mk = L.marker([p.lat, p.lon], {interactive:editing, draggable:editing, zIndexOffset:900, icon:L.divIcon({className:'', iconSize:null,
+      html:`<div class="spdlbl" style="background:${editing ? '#ffe36e' : '#fff'};border-color:#111">${ptLabel(i)}</div>`})}).addTo(ptLayer);
+    if (editing) {
+      mk.on('dragend', () => { const ll = mk.getLatLng(); p.lat = ll.lat; p.lon = ll.lng; ptsChanged('ย้ายจุดแล้ว'); });
+      mk.bindPopup(`<b>${ptLabel(i).replace('|', '→')}</b><br>ลากเพื่อย้าย<br><button data-del="${i}">ลบจุดนี้</button>`);
+    }
+  });
+}
+let editing = false;
+function ptsChanged(note) { savePts(); laps = []; resetRunState(); drawPts(); lapUi(note); editHint(); }
+function editHint() {
+  if (!editing) { $('editBar').classList.remove('show'); return; }
+  let next;
+  if (tMode === 'simple') next = tPts.length ? 'แตะแผนที่เพื่อย้ายจุดสตาร์ท/เส้นชัย' : 'แตะแผนที่ตรงเส้นสตาร์ท/เส้นชัย';
+  else if (tMode === 'circuit') next = tPts.length ? `แตะแผนที่เพื่อวางจุดแบ่ง S${tPts.length}→S${tPts.length + 1} (วางเรียงตามทิศทางที่รถวิ่ง)` : 'แตะแผนที่ตรงเส้นสตาร์ท/เส้นชัย';
+  else next = !tPts.length ? 'แตะแผนที่ตรงจุดออกสตาร์ท' : tPts.length === 1 ? 'แตะแผนที่ตรงเส้นชัย' : 'แตะแผนที่เพื่อเพิ่มจุดแบ่ง (วางเรียงตามทางที่รถวิ่ง)';
+  $('editBar').innerHTML = `<b>โหมดแก้ไขจุด:</b> ${next}<br>ลากธงสีเหลืองเพื่อย้าย · แตะธงเพื่อลบ · กด "✓ เสร็จ" เมื่อแก้เสร็จ`;
+  $('editBar').classList.add('show');
+}
+function setEditing(on) {
+  editing = on;
+  $('btnEdit').textContent = on ? '✓ เสร็จ' : '✏️ แก้ไขจุดบนแผนที่';
+  $('btnEdit').classList.toggle('on', on);
+  $('map').classList.toggle('editing', on);
+  if (on) {
+    follow = false;
+    const last = tPts[tPts.length - 1];
+    if (last) map.setView([last.lat, last.lon], Math.max(map.getZoom(), 18), {animate:false});
+    $('map').scrollIntoView({behavior:'smooth', block:'center'});
+  }
+  drawPts(); editHint();
+}
+map.on('popupopen', e => {
+  const b = e.popup.getElement().querySelector('[data-del]');
+  if (b) b.onclick = () => { const i = Number(b.dataset.del); map.closePopup(); tPts.splice(i, 1); ptsChanged('ลบจุดแล้ว'); };
+});
+function resetRunState() {
+  lastCross = null; secStart = null; curSecs = []; nextIdx = 0;
+  ptState = tPts.map(() => ({in:false, minD:Infinity, minS:null, stopS:null}));
+}
+function clearLaps() { laps = []; resetRunState(); lapUi(); }
+function setMode(m) {
+  if (m === tMode) return;
+  tMode = m; tPts = loadPts(m); laps = []; resetRunState(); savePts(); drawPts();
+  document.querySelectorAll('[data-tmode]').forEach(b => b.classList.toggle('sel', b.dataset.tmode === m));
+  lapUi(); editHint();
+}
+function addPoint(lat, lon, save) {
+  const p = {lat, lon, r: Number($('lapR').value)};
+  if (tMode === 'simple') tPts = [];          // one start/finish point only: replace it
+  if (tMode === 'rally' && tPts.length >= 2 && !addAsFinish) tPts.splice(tPts.length - 1, 0, p);   // new split goes before the finish
+  else tPts.push(p);
+  addAsFinish = false;
+  if (save) savePts();
+  laps = []; resetRunState(); drawPts(); lapUi();
+}
+let addAsFinish = false;
+// circuit: keep the old one-call API used by the demo
+function setStart(lat, lon, save) { tPts = [{lat, lon, r: Number($('lapR').value)}]; if (save) savePts(); laps = []; resetRunState(); drawPts(); lapUi(); }
+
+// Moment of passing a point, finer than the sample spacing: fit a parabola to the squared
+// distance from the point over the 3 samples around the closest one (exact for a straight,
+// steady pass) and take its lowest point; distance travelled is interpolated to that moment.
+function refinePass(buf, p) {
+  if (buf.length < 3) return null;
+  const f = buf.map(x => { const d = distM2(x, p); return d * d; });
+  let i = 0; f.forEach((v, k) => { if (v < f[i]) i = k; });
+  if (i === 0 || i === buf.length - 1) return null;
+  const a = buf[i-1], b = buf[i], c = buf[i+1], t0 = a.t - b.t, t2 = c.t - b.t;
+  const den = t0 * (f[i] - f[i+1]) - t2 * (f[i] - f[i-1]);
+  if (!den) return null;
+  let off = 0.5 * (t0 * t0 * (f[i] - f[i+1]) - t2 * t2 * (f[i] - f[i-1])) / den;   // ms from the closest sample
+  off = Math.max(t0, Math.min(t2, off));
+  const q = off < 0 ? a : c, k = (off < 0 ? off / t0 : off / t2);
+  return {t: b.t + off, dist: b.dist + (q.dist - b.dist) * k, spd: b.spd + (q.spd - b.spd) * k, lat: b.lat, lon: b.lon};
+}
+function lapFeed(s) {
+  if (!tPts.length || s.lat === undefined) return;
+  // which points can trigger now: the expected one, plus the line that ends the run
+  const watch = new Set([nextIdx]);
+  if (lastCross) watch.add(isCircuit() ? 0 : tPts.length - 1);
+  watch.forEach(i => {
+    const p = tPts[i], st = ptState[i];
+    if (!p || !st) return;
+    const d = distM2(s, p);
+    if (d <= p.r) {
+      if (!st.in) { st.in = true; st.minD = Infinity; st.stopS = null; st.buf = st.before ? [st.before] : []; }
+      st.buf.push(s);
+      if (d < st.minD) { st.minD = d; st.minS = s; }
+      if (s.spd < 2) st.stopS = s;                  // standing start: time from launch
+    } else if (st.in) {
+      st.in = false;
+      st.buf.push(s);
+      const c = st.stopS || refinePass(st.buf, p) || st.minS;
+      st.minS = st.stopS = null; st.buf = null;
+      if (c) onPass(i, c);
+    }
+    st.before = s;
+  });
+}
+function finishRun(c) {
+  if (c.dist - lastCross.dist < MIN_LAP_M || c.t - lastCross.t < MIN_LAP_MS) return false;  // jitter at the line
+  const n = nSectors();
+  const secs = n ? curSecs.concat([c.t - secStart.t]) : [];
+  const seg = samples.filter(x => x.t >= lastCross.t && x.t <= c.t);
+  laps.push({n: laps.length + 1, ms: c.t - lastCross.t, prof: seg.map(x => [x.dist - lastCross.dist, x.t - lastCross.t]),
+             secs: n ? (secs.length === n ? secs : null) : null,      // null = a split was missed
+             max: Math.max(...seg.map(x => x.spd)), avg: seg.reduce((a, x) => a + x.spd, 0) / Math.max(1, seg.length),
+             maxPw: Math.max(0, ...seg.map(x => x.pw || 0)), t0: lastCross.t, t1: c.t,
+             dist: c.dist - lastCross.dist});
+  try { navigator.vibrate && navigator.vibrate(tMode === 'rally' ? [150, 80, 150] : 150); } catch (e) {}
+  setTimeout(() => { if (mapView !== 'all') renderTrack(); else drawBrakes(); }, 0);
+  $('lapBox').classList.remove('flash'); void $('lapBox').offsetWidth; $('lapBox').classList.add('flash');
+  $('tv').classList.add('flash'); setTimeout(() => $('tv').classList.remove('flash'), 3000);
+  return true;
+}
+function onPass(i, c) {
+  const last = tPts.length - 1;
+  if (isCircuit()) {
+    if (i === 0) {
+      if (lastCross && !finishRun(c)) return;
+      if (!lastCross) lapUi('เริ่มจับเวลารอบแรกแล้ว');
+      lastCross = c; secStart = c; curSecs = []; nextIdx = tPts.length > 1 ? 1 : 0;
+    } else if (lastCross && i === nextIdx) {
+      if (c.t - secStart.t < 1000) return;
+      curSecs.push(c.t - secStart.t); secStart = c; nextIdx = i + 1 < tPts.length ? i + 1 : 0;
+    }
+  } else {
+    if (!rallyReady()) return;
+    if (!lastCross) {
+      if (i !== 0) return;
+      lastCross = c; secStart = c; curSecs = []; nextIdx = 1;
+      lapUi('ออกสตาร์ทแล้ว เริ่มจับเวลา');
+    } else if (i === last) {
+      if (!finishRun(c)) return;
+      lastCross = null; secStart = null; curSecs = []; nextIdx = 0;
+      lapUi(`เข้าเส้นชัย ${fmtLap(laps[laps.length-1].ms)}`);
+      return;
+    } else if (i === nextIdx) {
+      if (c.t - secStart.t < 1000) return;
+      curSecs.push(c.t - secStart.t); secStart = c; nextIdx = i + 1;
+    }
+  }
+  lapUi();
+}
+function bestSecs() {
+  const n = nSectors(), b = Array(n).fill(null);
+  laps.forEach(l => l.secs && l.secs.forEach((v, k) => { if (b[k] == null || v < b[k]) b[k] = v; }));
+  return b;
+}
+function lapUi(note) {
+  const W = runWord(), n = nSectors();
+  const best = laps.length ? Math.min(...laps.map(l => l.ms)) : null;
+  $('lapCurLbl').textContent = `${W}ปัจจุบัน`;
+  $('lapLastLbl').textContent = `${W}ล่าสุด`;
+  $('lapNLbl').textContent = `${W}ที่`;
+  $('lapLast').textContent = laps.length ? fmtLap(laps[laps.length-1].ms) : '-';
+  $('lapBest').textContent = fmtLap(best);
+  $('lapN').textContent = laps.length;
+  const bs = bestSecs();
+  const theo = n && bs.every(v => v != null) ? bs.reduce((a, v) => a + v, 0) : null;
+  $('lapTheo').textContent = theo == null ? '-' : fmtLap(theo);
+  $('lapTheoBox').hidden = !n;
+  // current run: finished sectors + the one in progress
+  $('secNow').innerHTML = !n ? '' : Array.from({length:n}, (_, k) => {
+    let v = '', cls = '';
+    if (k < curSecs.length) {
+      const ref = refMode === 'prev' ? (laps.length && laps[laps.length-1].secs ? laps[laps.length-1].secs[k] : null) : bs[k];
+      const d = ref == null ? null : curSecs[k] - ref;
+      v = fmtLap(curSecs[k]) + (d == null ? '' : ` <small class="${d < 0 ? 'neg' : 'pos'}">${fmtDelta(d)}</small>`);
+    } else if (lastCross && k === curSecs.length) { v = '<span data-live-sec>…</span>'; cls = 'now'; }
+    else v = '-';
+    return `<span class="chip ${cls}"><em>S${k+1}</em> ${v}</span>`;
+  }).join('');
+  // table
+  const tb = $('lapTable');
+  tb.hidden = !laps.length;
+  $('lapHead').innerHTML = `<th>${W}</th><th>เวลา</th><th>${refMode === 'best' ? 'ต่างจากดีสุด' : `ต่างจาก${W}ก่อน`}</th>` +
+    Array.from({length:n}, (_, k) => `<th>S${k+1}</th>`).join('') + '<th>สูงสุด</th><th>เฉลี่ย</th><th>W สูงสุด</th>';
+  tb.tBodies[0].innerHTML = laps.slice().reverse().map(l => {
+    let cell;
+    if (refMode === 'best') cell = l.ms === best ? 'ดีที่สุด' : fmtDelta(l.ms - best);
+    else cell = l.n === 1 ? '-' : fmtDelta(l.ms - laps[l.n - 2].ms);
+    const cls = cell.startsWith('-') && cell !== '-' ? 'neg' : (cell.startsWith('+') ? 'pos' : '');
+    const sc = Array.from({length:n}, (_, k) => {
+      const v = l.secs ? l.secs[k] : null;
+      return `<td class="${v != null && v === bs[k] ? 'purple' : ''}">${v == null ? '–' : fmtLap(v)}</td>`;
+    }).join('');
+    return `<tr class="${l.ms === best ? 'best' : ''} ${mapView === 'lap' + l.n ? 'shown' : ''}" data-lap="${l.n}" style="cursor:pointer"><td>${l.n} 🗺</td><td>${fmtLap(l.ms)}</td>` +
+           `<td class="${cls}">${cell}</td>${sc}<td>${l.max.toFixed(1)}</td><td>${l.avg.toFixed(1)}</td><td>${Math.round(l.maxPw || 0)}</td></tr>`;
+  }).join('');
+  // points summary + guidance
+  $('ptList').textContent = tPts.length ? 'จุดจับเวลา: ' + tPts.map((_, i) => ptLabel(i).replace('|', '→')).join(' · ') : '';
+  $('btnAddPt').textContent = tMode === 'simple'
+    ? (tPts.length ? 'ย้ายจุดสตาร์ทมาตรงนี้' : 'ตั้งจุดสตาร์ทตรงนี้')
+    : tMode === 'rally'
+    ? (tPts.length === 0 ? 'ตั้งจุดสตาร์ทตรงนี้' : 'เพิ่มจุดแบ่งตรงนี้')
+    : (tPts.length === 0 ? 'ตั้งสตาร์ท/เส้นชัยตรงนี้' : `เพิ่มจุดแบ่ง S${tPts.length}|S${tPts.length + 1} ตรงนี้`);
+  $('btnFinish').hidden = tMode !== 'rally' || tPts.length === 0;
+  $('btnFinish').textContent = tPts.length >= 2 ? 'ย้ายเส้นชัยมาตรงนี้' : 'ตั้งเส้นชัยตรงนี้';
+  let info = note || '';
+  if (!info) {
+    if (!tPts.length) info = tMode === 'rally'
+      ? 'ยังไม่มีจุดจับเวลา: กด "⚙️ ตั้งจุดจับเวลา" แล้วตั้งจุดสตาร์ท จุดแบ่ง และเส้นชัย (หรือกดค้างบนแผนที่)'
+      : tMode === 'simple'
+      ? 'ยังไม่มีจุดสตาร์ท: กด "⚙️ ตั้งจุดจับเวลา" แล้วกด "ตั้งจุดสตาร์ทตรงนี้" ที่เส้นสตาร์ท (หรือกดค้างบนแผนที่)'
+      : 'ยังไม่มีจุดจับเวลา: กด "⚙️ ตั้งจุดจับเวลา" แล้วตั้งสตาร์ท/เส้นชัย และจุดแบ่งเซกเตอร์ (หรือกดค้างบนแผนที่)';
+    else if (tMode === 'rally' && tPts.length < 2) info = 'ต้องมีเส้นชัยด้วย: ไปที่เส้นชัยแล้วกด "ตั้งเส้นชัยตรงนี้"';
+    else if (!demoTimer && gpsWatch === null) info = 'ต้องเปิด GPS มือถือจึงจะจับเวลาได้';
+    else if (!lastCross) info = tMode === 'rally' ? 'พร้อมแล้ว จะเริ่มจับเวลาเมื่อรถออกจากจุดสตาร์ท' : 'พร้อมแล้ว จะเริ่มจับเวลาเมื่อรถผ่านเส้นสตาร์ทครั้งแรก';
+  }
+  $('lapInfo').textContent = info;
+  $('lapModeLbl').textContent = '· ' + ({simple:'เซอร์กิต', circuit:'เซอร์กิต+เซกเตอร์', rally:'แรลลี่'})[tMode];
+  mapViewOptions();
+}
+function addHere(asFinish) {
+  if (!gps) { lapUi('ยังไม่มีตำแหน่งมือถือ: เปิด GPS มือถือแล้วรอสักครู่'); return; }
+  if (asFinish && tPts.length >= 2) tPts.pop();          // move the finish
+  addAsFinish = asFinish;
+  addPoint(gps.lat, gps.lon, true);
+  lapUi(gps.acc > 15 ? `บันทึกแล้ว แต่ตำแหน่งคลาด ±${Math.round(gps.acc)} m รอให้ต่ำกว่า 15 m แล้วตั้งใหม่จะแม่นกว่า` : 'บันทึกจุดแล้ว');
+}
+// move the start (first point) to where the phone is now; finished laps are kept
+function moveStartHere() {
+  if (!gps || Date.now() - gps.t > 10000) return 'ยังไม่มีตำแหน่งมือถือ: เปิด GPS มือถือแล้วรอสักครู่';
+  const r = Number($('lapR').value);
+  if (!tPts.length) tPts = [{lat: gps.lat, lon: gps.lon, r}];
+  else tPts[0] = {...tPts[0], lat: gps.lat, lon: gps.lon};
+  savePts(); resetRunState(); drawPts(); lapUi();
+  return gps.acc > 15 ? `ย้ายจุดสตาร์ทแล้ว แต่ตำแหน่งคลาด ±${Math.round(gps.acc)} m (ถ้ารอให้ต่ำกว่า 15 m แล้วกดใหม่จะแม่นกว่า)` : `ย้ายจุดสตาร์ทมาตรงนี้แล้ว (±${Math.round(gps.acc)} m) เริ่มจับรอบใหม่เมื่อผ่านจุดนี้`;
+}
+let tvHereArm = false, tvHereT = 0;
+$('tvHere').onclick = () => {
+  const b = $('tvHere'), m = $('tvMsg');
+  if (!tvHereArm) {                       // first tap arms, second tap within 3 s confirms (no accidental moves while driving)
+    b.classList.add('arm'); b.textContent = 'แตะอีกครั้งเพื่อยืนยัน';
+    tvHereArm = true; tvHereT = setTimeout(() => { tvHereArm = false; b.classList.remove('arm'); b.textContent = '📍 ย้ายจุดสตาร์ทมาตรงนี้'; }, 3000);
+    return;
+  }
+  clearTimeout(tvHereT); tvHereArm = false; b.classList.remove('arm'); b.textContent = '📍 ย้ายจุดสตาร์ทมาตรงนี้';
+  m.textContent = moveStartHere(); m.hidden = false;
+  clearTimeout(m._t); m._t = setTimeout(() => { m.hidden = true; }, 6000);
+};
+$('btnAddPt').onclick = () => addHere(false);
+$('btnGoPts').onclick = () => $('ptsBox').scrollIntoView({behavior:'smooth', block:'start'});
+$('btnFinish').onclick = () => addHere(true);
+$('btnUndoPt').onclick = () => { if (!tPts.length) return; tPts.pop(); savePts(); laps = []; resetRunState(); drawPts(); lapUi('ลบจุดล่าสุดแล้ว'); editHint(); };
+$('btnClearPts').onclick = () => { tPts = []; savePts(); laps = []; resetRunState(); drawPts(); lapUi('ล้างจุดทั้งหมดแล้ว'); editHint(); };
+map.on('contextmenu', e => { addPoint(e.latlng.lat, e.latlng.lng, true); lapUi('เพิ่มจุดจากแผนที่แล้ว'); editHint(); });
+$('btnEdit').onclick = () => setEditing(!editing);
+$('lapR').onchange = () => { const r = Number($('lapR').value); tPts.forEach(p => p.r = r); savePts(); drawPts(); };
+$('btnLapClear').onclick = () => clearLaps();
+document.querySelectorAll('[data-tmode]').forEach(b => { b.onclick = () => setMode(b.dataset.tmode); b.classList.toggle('sel', b.dataset.tmode === tMode); });
+if (tPts.length) $('lapR').value = String(tPts[0].r);
+resetRunState(); drawPts();
+setInterval(() => {
+  // running time: crossings are found ~1-2 s late (positions lag), but their timestamps are exact
+  $('lapCur').textContent = pbCur ? (pbCur.lap ? fmtLap(pbCur.lap.el) : '--:--.--') : lastCross ? fmtLap(Date.now() - lastCross.t) : '--:--.--';
+  if (secStart) document.querySelectorAll('[data-live-sec]').forEach(el => el.textContent = fmtLap(Date.now() - secStart.t));
+  if (typeof liveDelta === 'function') {
+    const d = liveDelta(), el = $('lapLive');
+    el.textContent = d == null ? '-' : fmtDelta(d);
+    el.style.color = d == null ? '' : d < 0 ? 'var(--ok)' : d > 0 ? '#ff6b6b' : '';
+    $('lapLiveLbl').textContent = refMode === 'best' ? `ต่างจาก${runWord()}ดีที่สุด` : `ต่างจาก${runWord()}ที่แล้ว`;
+  }
+}, 100);
+
+// ---------- power settings + chart switch ----------
+$('pwMass').value = pwCfg.m; $('pwCdA').value = pwCfg.cda; $('pwCrr').value = pwCfg.crr;
+['pwMass', 'pwCdA', 'pwCrr'].forEach(id => $(id).onchange = () => {
+  const m = parseFloat($('pwMass').value), c = parseFloat($('pwCdA').value), r = parseFloat($('pwCrr').value);
+  if (m > 0) pwCfg.m = m; if (c >= 0) pwCfg.cda = c; if (r >= 0) pwCfg.crr = r;
+  try { localStorage.setItem('gsm020pw', JSON.stringify(pwCfg)); } catch (e) {}
+  recalcPower();
+});
+$('btnPwSet').onclick = () => { $('pwBox').open = true; $('pwBox').scrollIntoView({behavior:'smooth', block:'center'}); };
+document.querySelectorAll('[data-chart]').forEach(b => b.onclick = () => {
+  chartMode = b.dataset.chart;
+  document.querySelectorAll('[data-chart]').forEach(x => x.classList.toggle('sel', x === b));
+  drawChart();
+});
+
+// ---------- acceleration test (drag style) ----------
+// Stop the car (standstill >= 0.5 s), then launch. Every run records the time to every
+// distance and every speed in the lists below, plus the custom targets.
+// Launch time = when speed leaves 0 km/h (back-extrapolated); targets are interpolated too.
+const ACC_DIST = [10, 20, 30, 50, 100, 200], ACC_SPD = [20, 30, 40, 50, 60, 80, 100];
+const V_STILL = 1.0, V_GO = 2.0, ACC_MAX_MS = 60000;
+let accMode = 'dist', accT = {dist: 30, spd: 50};
+try {
+  const j = JSON.parse(localStorage.getItem('gsm020acc') || 'null');
+  if (j) { accMode = j.mode === 'spd' ? 'spd' : 'dist'; if (j.dist > 0) accT.dist = j.dist; if (j.spd > 0) accT.spd = j.spd; }
+} catch (e) {}
+let accState = 'wait', stillSince = null, readyS = null, prevStill = null, accRun = null, accRuns = [], accLastMsg = '';
+const fmtS = ms => ms == null ? '-' : (ms / 1000).toFixed(2) + ' s';
+const accSave = () => { try { localStorage.setItem('gsm020acc', JSON.stringify({mode:accMode, ...accT})); } catch (e) {} };
+const dTargets = () => [...new Set([...ACC_DIST, accT.dist])].sort((a, b) => a - b);
+const vTargets = () => [...new Set([...ACC_SPD, accT.spd])].sort((a, b) => a - b);
+
+function accFeed(s) {
+  if (accState !== 'run') {
+    if (s.spd < V_STILL) {
+      if (stillSince == null) stillSince = s.t;
+      prevStill = readyS; readyS = s;
+      if (accState === 'wait' && s.t - stillSince >= 500) { accState = 'ready'; accLastMsg = ''; }
+    } else if (accState === 'ready' && s.spd >= V_GO && readyS) {
+      // launch: time when speed passed 0.5 km/h, between the last still sample and this one
+      // launch = when speed left 0 km/h, back-extrapolated from the last slow sample at the launch
+      // acceleration (0.2 km/h is ignored as standstill GNSS noise); never before the sample prior to it
+      const slope = (s.spd - readyS.spd) / Math.max(1, s.t - readyS.t);            // km/h per ms
+      const vr = Math.max(0, readyS.spd - 0.2);
+      let t0 = slope > 0 ? readyS.t - vr / slope : readyS.t;
+      if (prevStill) t0 = Math.max(prevStill.t, t0);
+      const d0 = Math.max(0, readyS.dist - (readyS.spd / 3.6) * (readyS.t - t0) / 2000);
+      accRun = {t0, d0, prev: {t: t0, v: 0, d: 0}, dist: {}, spd: {}, max: 0, trace: [[0, 0, 0, 0]]};
+      accState = 'run';
+    } else if (accState !== 'ready') stillSince = null;
+    if (accState !== 'run') { accUi(); return; }
+  }
+  // running
+  const r = accRun, d = Math.max(0, s.dist - r.d0), el = s.t - r.t0, p = r.prev;
+  dTargets().forEach(x => {
+    if (r.dist[x] || d < x) return;
+    const f = d > p.d ? (x - p.d) / (d - p.d) : 1;
+    r.dist[x] = {ms: p.t + (s.t - p.t) * f - r.t0, v: p.v + (s.spd - p.v) * f};
+  });
+  vTargets().forEach(x => {
+    if (r.spd[x] || s.spd < x) return;
+    const f = s.spd > p.v ? (x - p.v) / (s.spd - p.v) : 1;
+    r.spd[x] = {ms: p.t + (s.t - p.t) * f - r.t0, d: p.d + (d - p.d) * f};
+  });
+  r.prev = {t: s.t, v: s.spd, d};
+  r.trace.push([Math.round(el), Math.round(d * 10) / 10, Math.round(s.spd * 10) / 10, Math.round(s.acc / G * 100) / 100]);
+  r.max = Math.max(r.max, s.spd);
+  r.el = el; r.d = d; r.v = s.spd;
+  const allDone = dTargets().every(x => r.dist[x]) && vTargets().every(x => r.spd[x]);
+  const lifted = r.max > 8 && s.spd < r.max * 0.6;           // driver backed off / braked
+  if (allDone || lifted || s.spd < V_STILL || el > ACC_MAX_MS) accFinish();
+  accUi();
+}
+function accFinish() {
+  const r = accRun;
+  accState = 'wait'; stillSince = null; accRun = null;
+  if (!Object.keys(r.dist).length && !Object.keys(r.spd).length) { accLastMsg = 'ยังไม่ถึงเป้าหมายแรก ไม่นับครั้งนี้'; return; }
+  accRuns.push({n: accRuns.length + 1, dist: r.dist, spd: r.spd, max: r.max, trace: r.trace});
+  accSel = null;
+  const k = accMode === 'dist' ? r.dist[accT.dist] : r.spd[accT.spd];
+  accLastMsg = k ? `ได้ผลแล้ว ${accLabel()} ${fmtS(k.ms)} · หยุดรถให้นิ่งเพื่อวัดครั้งต่อไป` : `ครั้งนี้ไปไม่ถึง ${accLabel()} · หยุดรถให้นิ่งเพื่อวัดครั้งต่อไป`;
+  try { navigator.vibrate && navigator.vibrate([100, 60, 100]); } catch (e) {}
+  $('accBox').classList.remove('flash'); void $('accBox').offsetWidth; $('accBox').classList.add('flash');
+  $('atv').classList.add('flash'); setTimeout(() => $('atv').classList.remove('flash'), 3000);
+}
+const accLabel = () => accMode === 'dist' ? `0–${accT.dist} m` : `0–${accT.spd} km/h`;
+const accKey = run => accMode === 'dist' ? run.dist[accT.dist] : run.spd[accT.spd];
+
+function accUi() {
+  const show = accRun || accRuns[accRuns.length - 1] || null;
+  const hits = accRuns.map(accKey).filter(Boolean).map(h => h.ms);
+  const best = hits.length ? Math.min(...hits) : null;
+  $('accMainLbl').textContent = accLabel();
+  if (accRun) {
+    const h = accKey(accRun);
+    $('accMain').textContent = h ? fmtS(h.ms) : fmtS(accRun.el);
+    $('accMain').style.color = h ? 'var(--ok)' : '';
+  } else {
+    const h = show ? accKey(show) : null;
+    $('accMain').textContent = h ? fmtS(h.ms) : '-.--';
+    $('accMain').style.color = '';
+  }
+  const h = show ? accKey(show) : null;
+  $('accTrapLbl').textContent = accMode === 'dist' ? 'ความเร็วปลาย' : 'ระยะที่ใช้';
+  $('accTrap').textContent = !h ? '-' : accMode === 'dist' ? `${h.v.toFixed(1)} km/h` : `${h.d.toFixed(1)} m`;
+  $('accBest').textContent = fmtS(best);
+  // status
+  let st, col = 'var(--warn)';
+  if (accState === 'run') { st = `กำลังวัด… ${fmtS(accRun.el)} · ${accRun.v.toFixed(0)} km/h · ${accRun.d.toFixed(1)} m`; col = 'var(--acc)'; }
+  else if (!samples.length) st = 'รอข้อมูลจาก GSM020 (ไฟเขียว)';
+  else if (accState === 'ready') { st = 'พร้อม ✓ ออกตัวได้เลย'; col = 'var(--ok)'; }
+  else st = accLastMsg || 'หยุดรถให้นิ่งสักครู่ แล้วออกตัวเต็มที่';
+  $('accStatus').textContent = st; $('accStatus').style.color = col;
+  // splits of the run on screen
+  $('accSplits').innerHTML = !show ? '' : (accMode === 'dist'
+    ? dTargets().map(x => { const v = show.dist[x]; return `<span class="chip ${x === accT.dist ? 'now' : ''}"><em>${x} m</em> ${v ? fmtS(v.ms) + ` <small>${v.v.toFixed(0)} km/h</small>` : '-'}</span>`; })
+    : vTargets().map(x => { const v = show.spd[x]; return `<span class="chip ${x === accT.spd ? 'now' : ''}"><em>0–${x}</em> ${v ? fmtS(v.ms) : '-'}</span>`; })
+  ).join('');
+  // history table for the chosen target
+  const tb = $('accTable');
+  tb.hidden = !accRuns.length;
+  $('accHead').innerHTML = `<th>ครั้ง</th><th>${accLabel()}</th><th>ต่างจากดีสุด</th><th>${accMode === 'dist' ? 'ความเร็วปลาย' : 'ระยะที่ใช้'}</th><th>สูงสุด km/h</th>`;
+  tb.tBodies[0].innerHTML = accRuns.slice().reverse().map(r => {
+    const k = accKey(r);
+    const d = k && best != null ? k.ms - best : null;
+    const shown = (accSel || (accRuns[accRuns.length - 1] || {}).n) === r.n;
+    return `<tr class="${k && k.ms === best ? 'best' : ''} ${shown ? 'shown' : ''}" data-run="${r.n}" style="cursor:pointer"><td>${r.n} 📈</td><td>${k ? fmtS(k.ms) : 'ไม่ถึง'}</td>` +
+           `<td class="${d >= 5 ? 'pos' : ''}">${k ? (k.ms === best ? 'ดีที่สุด' : '+' + (d / 1000).toFixed(2) + ' s') : '-'}</td>` +
+           `<td>${!k ? '-' : accMode === 'dist' ? k.v.toFixed(1) : k.d.toFixed(1) + ' m'}</td><td>${r.max.toFixed(1)}</td></tr>`;
+  }).join('');
+  atvUi();
+  if (typeof accChartSoon === 'function') accChartSoon();
+}
+function atvUi() {
+  if (!$('atv').classList.contains('show')) return;
+  const show = accRun || accRuns[accRuns.length - 1] || null, h = show ? accKey(show) : null;
+  const hits = accRuns.map(accKey).filter(Boolean).map(x => x.ms), best = hits.length ? Math.min(...hits) : null;
+  $('atvTitle').textContent = `อัตราเร่ง ${accLabel()}`;
+  $('atvMainLbl').textContent = accRun ? (h ? `ถึง ${accLabel()} แล้ว` : 'กำลังวัด') : (accRuns.length ? `ครั้งที่ ${accRuns.length}` : 'เวลา');
+  $('atvMain').textContent = $('accMain').textContent;
+  $('atvMain').style.color = $('accMain').style.color;
+  const st = $('atvState');
+  if (accState === 'run') { st.textContent = `${accRun.v.toFixed(0)} km/h · ${accRun.d.toFixed(1)} m`; st.className = 'state run'; }
+  else if (accState === 'ready') { st.textContent = 'พร้อม ✓ ออกตัวได้เลย'; st.className = 'state ready'; }
+  else if (accRuns.length && accLastMsg.startsWith('ได้ผล')) { st.textContent = 'ได้ผลแล้ว · หยุดรถเพื่อวัดใหม่'; st.className = 'state done'; }
+  else { st.textContent = samples.length ? 'หยุดรถให้นิ่ง' : 'รอสัญญาณ GSM020'; st.className = 'state'; }
+  $('atvSplits').innerHTML = $('accSplits').innerHTML;
+  $('atvTrapLbl').textContent = accMode === 'dist' ? 'ความเร็วปลาย' : 'ระยะที่ใช้';
+  $('atvTrap').textContent = !h ? '-' : accMode === 'dist' ? h.v.toFixed(1) : h.d.toFixed(1);
+  $('atvTrapU').textContent = accMode === 'dist' ? 'km/h' : 'm';
+  $('atvBest').textContent = fmtS(best);
+  const last = accRuns.length ? accKey(accRuns[accRuns.length - 1]) : null;
+  const d = !accRun && last && best != null ? last.ms - best : null;
+  $('atvLastD').textContent = d == null ? '' : d < 5 ? 'ครั้งล่าสุด = ดีที่สุด' : `ครั้งล่าสุด +${(d / 1000).toFixed(2)} s`;
+  $('atvLastD').className = 'lbl ' + (d != null && d >= 5 ? 'pos' : '');
+  const s = samples[samples.length - 1];
+  $('atvSpd').textContent = s ? s.spd.toFixed(0) : '0';
+}
+function accFillTargets() {
+  const list = accMode === 'dist' ? ACC_DIST : ACC_SPD, cur = accMode === 'dist' ? accT.dist : accT.spd;
+  const unit = accMode === 'dist' ? 'm' : 'km/h';
+  $('accTgt').innerHTML = [...new Set([...list, cur])].sort((a, b) => a - b)
+    .map(v => `<option value="${v}" ${v === cur ? 'selected' : ''}>${accMode === 'dist' ? '0–' + v + ' m' : '0–' + v + ' km/h'}</option>`).join('');
+  $('atvTgt').innerHTML = $('accTgt').innerHTML;
+  $('accCustom').placeholder = `กำหนดเอง (${unit})`;
+  $('accCustom').value = '';
+  document.querySelectorAll('[data-amode]').forEach(b => b.classList.toggle('sel', b.dataset.amode === accMode));
+}
+function accSetTarget(v) {
+  if (!(v > 0)) return;
+  if (accMode === 'dist') accT.dist = v; else accT.spd = v;
+  accSave(); accFillTargets(); accUi();
+}
+document.querySelectorAll('[data-amode]').forEach(b => b.onclick = () => { accMode = b.dataset.amode; accSave(); accFillTargets(); accUi(); });
+$('accTgt').onchange = () => accSetTarget(Number($('accTgt').value));
+$('atvTgt').onchange = () => accSetTarget(Number($('atvTgt').value));
+// full-screen acceleration display
+let atvWake = null;
+$('btnAtv').onclick = async () => {
+  $('atv').classList.add('show'); atvUi();
+  try { await document.documentElement.requestFullscreen(); } catch (e) {}
+  try { atvWake = await navigator.wakeLock.request('screen'); } catch (e) {}
+};
+$('atvClose').onclick = async () => {
+  $('atv').classList.remove('show');
+  try { if (document.fullscreenElement) await document.exitFullscreen(); } catch (e) {}
+  try { atvWake && await atvWake.release(); } catch (e) {}
+  atvWake = null;
+};
+setInterval(atvUi, 250);   // keeps "now" speed and standstill state fresh between samples
+$('accCustom').onchange = () => accSetTarget(Math.round(parseFloat($('accCustom').value) * 10) / 10);
+$('btnAccClear').onclick = () => { accRuns = []; accLastMsg = ''; accSel = null; accUi(); };
+// ---------- acceleration run chart: speed or g against time or distance ----------
+let accSel = null, accAx = {y: 'v', x: 't'}, accChartPending = false;
+try { const j = JSON.parse(localStorage.getItem('gsm020accax') || 'null'); if (j) accAx = {...accAx, ...j}; } catch (e) {}
+const accCv = $('accChart');
+function accChartSoon() { if (!accChartPending) { accChartPending = true; requestAnimationFrame(() => { accChartPending = false; accChartDraw(); }); } }
+function accChartDraw() {
+  const W = accCv.clientWidth, H = accCv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (!W || !H) return;
+  accCv.width = W * dpr; accCv.height = H * dpr;
+  const g = accCv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  // which runs: the live run (or the chosen one) solid, the best run dashed
+  const hits = accRuns.filter(r => accKey(r));
+  const best = hits.length ? hits.reduce((a, r) => accKey(r).ms < accKey(a).ms ? r : a) : null;
+  const main = accRun ? {n: 'สด', trace: accRun.trace} : (accRuns.find(r => r.n === accSel) || accRuns[accRuns.length - 1] || null);
+  const series = [];
+  if (best && best !== main && best.trace) series.push({run: best, color: '#2ecc71', dash: [6, 5], label: `ดีที่สุด (ครั้งที่ ${best.n})`});
+  if (main && main.trace) series.push({run: main, color: '#3fa7ff', dash: [], label: accRun ? 'กำลังวัด' : `ครั้งที่ ${main.n}`});
+  const X = p => accAx.x === 't' ? p[0] / 1000 : p[1], Y = p => accAx.y === 'v' ? p[2] : p[3];
+  const pad = {l: 40, r: 10, t: 22, b: 26};
+  g.font = '11px system-ui'; g.fillStyle = '#8a96a3';
+  if (!series.length) { g.fillText('ยังไม่มีข้อมูล: หยุดรถให้นิ่ง แล้วออกตัว', pad.l, H / 2); return; }
+  let xmax = 0, ymin = 0, ymax = 0;
+  series.forEach(s => s.run.trace.forEach(p => { xmax = Math.max(xmax, X(p)); ymax = Math.max(ymax, Y(p)); ymin = Math.min(ymin, Y(p)); }));
+  // show the chosen target on the axis it belongs to
+  const tgtX = accMode === 'dist' && accAx.x === 'd' ? accT.dist : null, tgtY = accMode === 'spd' && accAx.y === 'v' ? accT.spd : null;
+  if (tgtX) xmax = Math.max(xmax, tgtX); if (tgtY) ymax = Math.max(ymax, tgtY);
+  const nice = (v, st) => Math.ceil(v / st) * st;
+  xmax = accAx.x === 't' ? Math.max(1, nice(xmax, 1)) : Math.max(10, nice(xmax, 10));
+  if (accAx.y === 'v') { ymin = 0; ymax = Math.max(10, nice(ymax, 10)); } else { ymax = Math.max(0.5, nice(ymax, 0.25)); ymin = Math.min(0, -nice(-ymin, 0.25)); }
+  const px = x => pad.l + (W - pad.l - pad.r) * x / xmax, py = y => pad.t + (H - pad.t - pad.b) * (1 - (y - ymin) / (ymax - ymin));
+  g.strokeStyle = '#2a313b'; g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const yv = ymin + (ymax - ymin) * i / 4, y = py(yv);
+    g.beginPath(); g.moveTo(pad.l, y); g.lineTo(W - pad.r, y); g.stroke();
+    g.fillText(accAx.y === 'v' ? String(Math.round(yv)) : yv.toFixed(2), 4, y + 4);
+    const xv = xmax * i / 4, x = px(xv);
+    g.fillText(accAx.x === 't' ? xv.toFixed(1) : String(Math.round(xv)), x - 8, H - 8);
+  }
+  if (ymin < 0) { g.strokeStyle = '#4a5563'; g.beginPath(); g.moveTo(pad.l, py(0)); g.lineTo(W - pad.r, py(0)); g.stroke(); }
+  g.fillText(accAx.y === 'v' ? 'km/h' : 'g', 4, 12);
+  g.fillText(accAx.x === 't' ? 'วินาที' : 'เมตร', W - pad.r - 30, H - 8 - 12);
+  g.setLineDash([3, 4]); g.strokeStyle = '#f1c40f';
+  if (tgtX) { g.beginPath(); g.moveTo(px(tgtX), pad.t); g.lineTo(px(tgtX), H - pad.b); g.stroke(); }
+  if (tgtY) { g.beginPath(); g.moveTo(pad.l, py(tgtY)); g.lineTo(W - pad.r, py(tgtY)); g.stroke(); }
+  g.setLineDash([]);
+  let lx = pad.l + 4;
+  series.forEach(s => {
+    g.strokeStyle = s.color; g.lineWidth = 2.5; g.setLineDash(s.dash); g.lineJoin = 'round';
+    g.beginPath(); s.run.trace.forEach((p, i) => { const x = px(X(p)), y = py(Y(p)); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+    g.setLineDash(s.dash); g.beginPath(); g.moveTo(lx, 11); g.lineTo(lx + 18, 11); g.stroke(); g.setLineDash([]);
+    g.fillStyle = s.color; g.fillText(s.label, lx + 22, 15); lx += g.measureText(s.label).width + 40;
+  });
+}
+new ResizeObserver(accChartDraw).observe(accCv);
+document.querySelectorAll('[data-accy]').forEach(b => b.onclick = () => { accAx.y = b.dataset.accy; accAxUi(); });
+document.querySelectorAll('[data-accx]').forEach(b => b.onclick = () => { accAx.x = b.dataset.accx; accAxUi(); });
+function accAxUi() {
+  document.querySelectorAll('[data-accy]').forEach(b => b.classList.toggle('sel', b.dataset.accy === accAx.y));
+  document.querySelectorAll('[data-accx]').forEach(b => b.classList.toggle('sel', b.dataset.accx === accAx.x));
+  try { localStorage.setItem('gsm020accax', JSON.stringify(accAx)); } catch (e) {}
+  accChartDraw();
+}
+$('accTable').tBodies[0].onclick = e => {
+  const tr = e.target.closest && e.target.closest('tr[data-run]'); if (!tr) return;
+  accSel = Number(tr.dataset.run); accUi();
+};
+accAxUi();
+
+
+accFillTargets(); accUi();
+
+// ---------- braking points (from longitudinal g) ----------
+// A braking zone starts when deceleration passes the chosen g and ends when it eases off
+// (above -0.05 g). Zones shorter than 0.2 s or losing < 3 km/h are ignored as noise.
+let brkZones = [], brkCur = null, brkPre = null, brkLayer = L.layerGroup().addTo(map), brkMin = 0.2;
+try { const v = parseFloat(localStorage.getItem('gsm020brk')); if (v > 0) brkMin = v; } catch (e) {}
+function brkFeed(s) {
+  const g = s.acc / G;
+  if (!brkCur) {
+    // the zone starts where deceleration began (last sample before it), not where it reached the threshold
+    if (g <= -brkMin) { const a = brkPre || s; brkCur = {s0: a, last: s, v0: Math.max(a.spd, s.spd), vMin: s.spd, peak: g}; }
+    else if (g > -0.05) brkPre = s;
+    return;
+  }
+  if (g > -0.05 || s.t - brkCur.last.t > 2000) {           // released, or data gap
+    const z = brkCur; brkCur = null; brkPre = s;
+    const ms = z.last.t - z.s0.t, dv = z.v0 - z.vMin;
+    if (ms < 200 || dv < 3) return;
+    brkZones.push({lat: z.s0.lat, lon: z.s0.lon, t: z.s0.t, v0: z.v0, v1: z.vMin, peak: -z.peak, ms, m: z.last.dist - z.s0.dist});
+    drawBrakes();
+    return;
+  }
+  brkCur.last = s;
+  brkCur.vMin = Math.min(brkCur.vMin, s.spd);
+  brkCur.peak = Math.min(brkCur.peak, g);
+}
+function drawBrakes() {
+  brkLayer.clearLayers();
+  if (!$('brkShow').checked) return;
+  // "all": this lap's and the previous lap's brake points (older faded); otherwise follow the map selection
+  let pick;
+  if (mapView === 'all') {
+    const lastLap = laps.length ? laps[laps.length - 1] : null;
+    const from = lastLap ? lastLap.t0 : -Infinity, cur = lastCross ? lastCross.t : (lastLap ? lastLap.t1 : -Infinity);
+    pick = z => z.t >= from ? {old: z.t < cur} : null;
+  } else {
+    const sets = viewSets();
+    pick = z => { const r = sets.find(r => z.t >= r.from && z.t <= r.to); return r ? {old: !!r.faint} : null; };
+  }
+  brkZones.forEach(z => {
+    const k = pick(z); if (!k) return;
+    const old = k.old;
+    L.marker([z.lat, z.lon], {zIndexOffset: old ? 700 : 800, icon: L.divIcon({className:'', iconSize:null,
+      html:`<div class="brk ${old ? 'old' : ''}">เบรก ${z.v0.toFixed(0)}→${z.v1.toFixed(0)}</div>`})})
+      .bindPopup(`<b>จุดเริ่มเบรก</b><br>ความเร็วเข้า ${z.v0.toFixed(1)} km/h<br>ลดเหลือ ${z.v1.toFixed(1)} km/h<br>` +
+                 `แรงเบรกสูงสุด ${z.peak.toFixed(2)} g<br>ระยะเบรก ${z.m.toFixed(1)} m · ${(z.ms / 1000).toFixed(2)} s<br>` +
+                 `${new Date(z.t).toLocaleTimeString('th-TH')}`)
+      .addTo(brkLayer);
+  });
+}
+$('brkShow').onchange = drawBrakes;
+$('brkG').value = String(brkMin);
+$('brkG').onchange = () => {
+  brkMin = parseFloat($('brkG').value);
+  try { localStorage.setItem('gsm020brk', String(brkMin)); } catch (e) {}
+  // re-detect from the recorded run with the new threshold
+  brkZones = []; brkCur = null; brkPre = null; drawn.forEach(d => brkFeed(d.s)); brkCur = null; drawBrakes();
+};
+document.querySelectorAll('[data-mapc]').forEach(b => b.onclick = () => {
+  mapColor = b.dataset.mapc;
+  document.querySelectorAll('[data-mapc]').forEach(x => x.classList.toggle('sel', x === b));
+  $('lgSpd').hidden = mapColor !== 'spd'; $('lgAcc').hidden = mapColor !== 'acc'; $('lgUs').hidden = mapColor !== 'us'; $('lgLat').hidden = mapColor !== 'lat';
+  recolorTrack();
+});
+
+$('mapView').onchange = () => setMapView($('mapView').value, true);
+$('lapTable').tBodies[0].onclick = e => {
+  const tr = e.target.closest && e.target.closest('tr[data-lap]'); if (!tr) return;
+  setMapView('lap' + tr.dataset.lap, true); lapUi();
+  $('map').scrollIntoView({behavior:'smooth', block:'center'});
+};
+mapViewOptions();
+
+// ---------- saved sessions (IndexedDB in this browser) + files ----------
+const IDB = {
+  db: null,
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('gsm020', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('sessions', {keyPath: 'id'});
+      r.onsuccess = () => { this.db = r.result; res(this.db); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async run(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('sessions', mode), rq = fn(t.objectStore('sessions'));
+      t.oncomplete = () => res(rq && rq.result); t.onerror = () => rej(t.error);
+    });
+  },
+  put(o) { return this.run('readwrite', st => st.put(o)); },
+  all() { return this.run('readonly', st => st.getAll()); },
+  get(id) { return this.run('readonly', st => st.get(id)); },
+  del(id) { return this.run('readwrite', st => st.delete(id)); },
+};
+let viewing = null, lastAuto = 0;
+const modeName = m => m === 'rally' ? 'แรลลี่' : m === 'circuit' ? 'เซอร์กิต+เซกเตอร์' : 'เซอร์กิต';
+const rr = (v, d) => Math.round(v * 10**d) / 10**d;
+function defaultName() {
+  const d = new Date(samples.length ? samples[0].t : Date.now());
+  return `${d.toLocaleDateString('th-TH', {day:'numeric', month:'short'})} ${d.toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'})} · ${modeName(tMode)}`;
+}
+function buildSession(name, id) {
+  const best = laps.length ? Math.min(...laps.map(l => l.ms)) : null;
+  return {
+    v: 1, id: id || 's' + Date.now(), name: name || defaultName(), saved: Date.now(), src,
+    start: samples.length ? samples[0].t : Date.now(), mode: tMode, pts: tPts.map(p => ({...p})),
+    s: samples.map(x => [x.t, rr(x.spd, 2), rr(x.acc, 3), rr(x.dist, 1), x.lat === undefined ? null : rr(x.lat, 7), x.lon === undefined ? null : rr(x.lon, 7),
+                         x.sw == null ? null : rr(x.sw, 1), x.ay == null ? null : rr(x.ay, 3), x.yaw == null ? null : rr(x.yaw, 1), x.us == null ? null : rr(x.us, 2),
+                         ...(x.roll == null ? [] : [rr(x.roll, 2), rr(x.pitch, 2), x.slip == null ? null : rr(x.slip, 2)])]),
+    steer: {L: stCfg.L, ratio: stCfg.ratio},
+    laps: laps.map(l => ({n:l.n, ms:l.ms, secs:l.secs, max:l.max, avg:l.avg, maxPw:l.maxPw, t0:l.t0, t1:l.t1, dist:l.dist})),
+    acc: accRuns, accMode, accT: {...accT},
+    sum: {laps: laps.length, best, max: rr(maxSpd, 1), dist: Math.round(distM), dur: samples.length ? samples[samples.length-1].t - samples[0].t : 0, accN: accRuns.length},
+  };
+}
+function loadSession(o) {
+  if (!o || o.v !== 1 || !Array.isArray(o.s)) { sessMsg('ไฟล์นี้ไม่ใช่ข้อมูลของแอปนี้'); return; }
+  stopAll(); stopGps(); if (liveOn) stopLive();
+  if (editing) setEditing(false);
+  resetRun();
+  viewing = o;
+  samples = o.s.map(a => { const x = {t:a[0], spd:a[1], acc:a[2], dist:a[3]}; if (a[4] != null) { x.lat = a[4]; x.lon = a[5]; }
+    if (a[6] != null) x.sw = a[6]; if (a[7] != null) x.ay = a[7]; if (a[8] != null) x.yaw = a[8]; if (a[9] != null) x.us = a[9];
+    if (a[10] != null) { x.roll = a[10]; x.pitch = a[11]; } if (a[12] != null) x.slip = a[12];
+    x.pw = powerW(x.spd, x.acc); return x; });
+  maxSpd = Math.max(0, ...samples.map(x => x.spd));
+  maxAcc = Math.max(0, ...samples.map(x => Math.abs(x.acc) / G));
+  maxPw = Math.max(0, ...samples.map(x => x.pw));
+  distM = samples.length ? samples[samples.length-1].dist : 0;
+  t0 = samples.length ? samples[0].t : null;
+  // timing points of that session (shown only; your saved points are not changed)
+  tMode = ['simple', 'circuit', 'rally'].includes(o.mode) ? o.mode : 'simple';
+  tPts = (o.pts || []).map(p => ({...p}));
+  document.querySelectorAll('[data-tmode]').forEach(b => b.classList.toggle('sel', b.dataset.tmode === tMode));
+  resetRunState(); drawPts();
+  laps = (o.laps || []).map(l => {
+    const seg = samples.filter(x => x.t >= l.t0 && x.t <= l.t1), d0 = seg.length ? seg[0].dist : 0;
+    return {...l, prof: seg.map(x => [x.dist - d0, x.t - l.t0])};
+  });
+  accRuns = Array.isArray(o.acc) ? o.acc : [];
+  if (o.accMode) accMode = o.accMode;
+  if (o.accT) accT = {...accT, ...o.accT};
+  brkZones = []; brkCur = null; brkPre = null;
+  samples.forEach(x => { if (x.lat !== undefined) brkFeed(x); }); brkCur = null;
+  mapView = 'all';
+  renderTrack(true); drawChart(); updateStats(samples[samples.length-1] || null);
+  lapUi(); accFillTargets(); accUi();
+  $('viewBanner').hidden = false;
+  pbInit();
+  $('viewName').textContent = o.name;
+  $('viewWhen').textContent = new Date(o.start).toLocaleString('th-TH');
+  window.scrollTo({top: 0, behavior: 'smooth'});
+}
+// ---------- playback of a saved session ----------
+let pb = {t: null, playing: false, follow: true, last: 0}, pbCur = null, pbMk = null, pbPos = [];
+const pbT0 = () => samples[0].t, pbT1 = () => samples[samples.length - 1].t;
+const mmss = ms => { const x = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(x/60)}:${String(x%60).padStart(2,'0')}`; };
+function pbIdx(arr, t, key) {           // last index with arr[i].t <= t
+  let lo = 0, hi = arr.length - 1;
+  if (t <= key(arr[0])) return 0;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (key(arr[m]) <= t) lo = m; else hi = m - 1; }
+  return lo;
+}
+const lerp = (a, b, f) => a == null ? b : b == null ? a : a + (b - a) * f;
+function pbAt(t) {
+  const i = pbIdx(samples, t, x => x.t), a = samples[i], b = samples[Math.min(i + 1, samples.length - 1)];
+  const f = b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 0;
+  const o = {t, spd: lerp(a.spd, b.spd, f), acc: lerp(a.acc, b.acc, f), dist: lerp(a.dist, b.dist, f),
+             pw: lerp(a.pw, b.pw, f), sw: lerp(a.sw, b.sw, f), us: f < 0.5 ? a.us : b.us, ay: lerp(a.ay, b.ay, f)};
+  if (pbPos.length) {
+    const j = pbIdx(pbPos, t, x => x.t), p = pbPos[j], q = pbPos[Math.min(j + 1, pbPos.length - 1)];
+    const g = q.t > p.t ? Math.max(0, Math.min(1, (t - p.t) / (q.t - p.t))) : 0;
+    o.lat = p.lat + (q.lat - p.lat) * g; o.lon = p.lon + (q.lon - p.lon) * g;
+  }
+  o.lap = pbLapAt(t, o.dist);
+  return o;
+}
+function pbLapAt(t, dist) {
+  if (!laps.length) return null;
+  let l = laps.find(x => t >= x.t0 && t < x.t1), n, start;
+  if (l) { n = l.n; start = l.t0; }
+  else {
+    const last = laps[laps.length - 1];
+    if (tMode === 'rally' || t < last.t1) return null;     // open lap after the last finished one (circuits only)
+    n = last.n + 1; start = last.t1;
+  }
+  const el = t - start, d0 = pbAt0Dist(start), dd = dist - d0;
+  const best = laps.reduce((m, x) => x.ms < m.ms ? x : m, laps[0]);
+  let delta = null;
+  if (best.prof && best.prof.length > 1 && dd >= 0 && dd <= best.prof[best.prof.length - 1][0]) {
+    const k = pbIdx(best.prof, dd, x => x[0]), p = best.prof[k], q = best.prof[Math.min(k + 1, best.prof.length - 1)];
+    const ref = q[0] > p[0] ? p[1] + (q[1] - p[1]) * (dd - p[0]) / (q[0] - p[0]) : p[1];
+    delta = el - ref;
+  }
+  return {n, el, delta};
+}
+function pbAt0Dist(t) {
+  const i = pbIdx(samples, t, x => x.t), a = samples[i], b = samples[Math.min(i + 1, samples.length - 1)];
+  return b.t > a.t ? a.dist + (b.dist - a.dist) * Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : a.dist;
+}
+function pbRender() {
+  if (pb.t == null || samples.length < 2) return;
+  const s = pbCur = pbAt(pb.t), T0 = pbT0(), dur = pbT1() - T0;
+  if (s.lat != null) {
+    const ll = [s.lat, s.lon];
+    if (!pbMk) pbMk = L.circleMarker(ll, {radius: 9, color: '#fff', weight: 3, fillColor: '#3fa7ff', fillOpacity: 1, interactive: false}).addTo(map);
+    else pbMk.setLatLng(ll);
+    if (pbMk.bringToFront) pbMk.bringToFront();
+    if (pb.follow && !map.getBounds().pad(-0.3).contains(ll)) setViewP(ll, map.getZoom(), {animate: false});
+  }
+  $('sSpeed').textContent = s.spd.toFixed(1);
+  $('sAcc').textContent = (s.acc / G).toFixed(2);
+  $('sPw').textContent = Math.round(s.pw || 0); $('sPwHp').textContent = hp(s.pw || 0);
+  $('sDist').textContent = Math.round(s.dist - samples[0].dist).toLocaleString();
+  $('sTime').textContent = mmss(pb.t - T0);
+  $('pbSpd').textContent = s.spd.toFixed(0);
+  $('pbG').textContent = (s.acc / G).toFixed(2);
+  $('pbG').style.color = s.acc / G < -0.05 ? '#ff6b6b' : s.acc / G > 0.05 ? '#2ecc71' : '';
+  const W = typeof runWord === 'function' ? runWord() : 'รอบ';
+  $('pbLap').innerHTML = s.lap ? `${W}ที่ ${s.lap.n} <b>${fmtLap(s.lap.el)}</b>` : '';
+  const d = s.lap ? s.lap.delta : null;
+  $('pbDelta').innerHTML = d == null ? '' : `เทียบดีสุด <b style="color:${d < 0 ? '#2ecc71' : d > 0 ? '#ff6b6b' : '#fff'}">${fmtDelta(d)}</b>`;
+  $('pbl').style.display = s.lap ? '' : 'none';
+  $('pbTime').textContent = `${mmss(pb.t - T0)} / ${mmss(dur)}`;
+  if (document.activeElement !== $('pbSeek')) $('pbSeek').value = String(Math.round((pb.t - T0) / Math.max(1, dur) * 1000));
+  wheelShow(s.sw != null ? s.sw : null, s.sw != null && s.us != null ? s.us : null);
+}
+function pbFrame(now) {
+  if (!pb.playing) return;
+  pb.t += (now - pb.last) * Number($('pbRate').value); pb.last = now;
+  if (pb.t >= pbT1()) { pb.t = pbT1(); pbPause(); }
+  pbRender();
+  if (pb.playing) requestAnimationFrame(pbFrame);
+}
+function pbPlay() {
+  if (!viewing || samples.length < 2) return;
+  if (pb.t == null || pb.t >= pbT1()) pb.t = pbT0();
+  pb.playing = true; pb.last = performance.now(); $('pbPlay').textContent = '❚❚';
+  requestAnimationFrame(pbFrame);
+}
+function pbPause() { pb.playing = false; $('pbPlay').textContent = '▶\uFE0E'; }
+function pbInit() {
+  pbEnd();
+  if (samples.length < 2) return;
+  pbPos = samples.filter(x => x.lat !== undefined);
+  pb.t = pbT0(); pb.follow = true; $('pbFollow').classList.add('on');
+  $('mapWrap').classList.add('pb');
+  $('btnPbGo').hidden = false;
+  pbRender();
+}
+function pbEnd() {
+  pbPause(); pb.t = null; pbCur = null; pbPos = [];
+  if (pbMk) { pbMk.remove(); pbMk = null; }
+  $('mapWrap').classList.remove('pb');
+  wheelShow(null, null);
+}
+$('pbPlay').onclick = () => pb.playing ? pbPause() : pbPlay();
+$('pbSeek').oninput = () => { if (pb.t == null) return; pb.t = pbT0() + Number($('pbSeek').value) / 1000 * (pbT1() - pbT0()); pb.last = performance.now(); pbRender(); };
+$('pbFollow').onclick = () => { pb.follow = !pb.follow; $('pbFollow').classList.toggle('on', pb.follow); if (pb.follow && pbMk) setViewP(pbMk.getLatLng(), Math.max(map.getZoom(), 17), {animate: false}); };
+map.on('dragstart', () => { if (pb.t != null) { pb.follow = false; $('pbFollow').classList.remove('on'); } });
+$('btnPbGo').onclick = () => {
+  $('mapWrap').scrollIntoView({behavior: 'smooth', block: 'center'});
+  if (pbMk) setViewP(pbMk.getLatLng(), Math.max(map.getZoom(), 17), {animate: false});
+  pb.follow = true; $('pbFollow').classList.add('on');
+  pbPlay();
+};
+function closeView() {
+  if (!viewing) return;
+  viewing = null;
+  pbEnd();
+  resetRun(); accRuns = []; accRun = null;
+  try { const m = localStorage.getItem('gsm020mode'); tMode = ['simple', 'circuit', 'rally'].includes(m) ? m : 'simple'; } catch (e) {}
+  try { const j = JSON.parse(localStorage.getItem('gsm020acc') || 'null'); if (j) { accMode = j.mode === 'spd' ? 'spd' : 'dist'; } } catch (e) {}
+  tPts = loadPts(tMode); resetRunState(); drawPts();
+  document.querySelectorAll('[data-tmode]').forEach(b => b.classList.toggle('sel', b.dataset.tmode === tMode));
+  lapUi(); accFillTargets(); accUi();
+  $('viewBanner').hidden = true;
+}
+function sessMsg(t) { $('sessInfo').textContent = t; }
+function downloadSession(o) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(o)], {type:'application/json'}));
+  a.download = `gsm020_${new Date(o.start).toISOString().slice(0,16).replace(/[:T]/g,'-')}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function listSessions() {
+  let all = [];
+  try { all = await IDB.all(); } catch (e) { sessMsg('เบราว์เซอร์นี้เก็บข้อมูลไม่ได้ ใช้ปุ่มดาวน์โหลดไฟล์แทน'); }
+  all.sort((a, b) => (b.id === 'autosave') - (a.id === 'autosave') || b.start - a.start);
+  $('sessList').innerHTML = all.length ? all.map(o => {
+    const m = o.sum || {}, dur = Math.round((m.dur || 0) / 1000);
+    const bits = [modeName(o.mode), `${Math.floor(dur/60)}:${String(dur%60).padStart(2,'0')} นาที`, `สูงสุด ${m.max ?? '-'} km/h`, `${m.dist ?? 0} m`];
+    if (m.laps) bits.push(`${m.laps} ${o.mode === 'rally' ? 'รัน' : 'รอบ'} ดีสุด ${fmtLap(m.best)}`);
+    if (m.accN) bits.push(`อัตราเร่ง ${m.accN} ครั้ง`);
+    return `<div class="sess ${viewing && viewing.id === o.id ? 'open' : ''}">
+      <div><b>${o.id === 'autosave' ? '⟲ บันทึกอัตโนมัติ (ล่าสุด) · ' : ''}${esc(o.name)}</b>
+      <div class="kv">${new Date(o.start).toLocaleString('th-TH')} · ${bits.join(' · ')}</div></div>
+      <div class="btns" style="margin-top:6px"><button data-open="${esc(o.id)}">เปิดดู</button><button data-dl="${esc(o.id)}">⬇ ไฟล์</button><button data-del="${esc(o.id)}">ลบ</button></div></div>`;
+  }).join('') : '<div class="kv">ยังไม่มีข้อมูลที่บันทึกไว้</div>';
+}
+$('sessList').onclick = async e => {
+  const b = e.target.closest && e.target.closest('button'); if (!b) return;
+  const id = b.dataset.open || b.dataset.dl || b.dataset.del;
+  const o = await IDB.get(id).catch(() => null);
+  if (!o) return;
+  if (b.dataset.open) { loadSession(o); listSessions(); }
+  else if (b.dataset.dl) downloadSession(o);
+  else if (b.dataset.del) {
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'กดอีกครั้งเพื่อลบ'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'ลบ'; }, 3000); return; }
+    await IDB.del(id); if (viewing && viewing.id === id) closeView(); listSessions(); sessMsg('ลบแล้ว');
+  }
+};
+$('btnSave').onclick = async () => {
+  if (viewing) { sessMsg('ข้อมูลนี้บันทึกไว้แล้ว'); return; }
+  if (!samples.length) { sessMsg('ยังไม่มีข้อมูลให้บันทึก'); return; }
+  const o = buildSession($('sessName').value.trim());
+  try { await IDB.put(o); sessMsg(`บันทึกแล้ว: ${o.name}`); $('sessName').value = ''; } catch (e) { sessMsg('บันทึกในเครื่องไม่ได้ จึงดาวน์โหลดเป็นไฟล์แทน'); downloadSession(o); }
+  listSessions();
+};
+$('btnSaveFile').onclick = () => {
+  if (viewing) { downloadSession(viewing); return; }
+  if (!samples.length) { sessMsg('ยังไม่มีข้อมูลให้บันทึก'); return; }
+  downloadSession(buildSession($('sessName').value.trim()));
+};
+$('btnOpenFile').onclick = () => $('sessFile').click();
+$('sessFile').onchange = async () => {
+  const f = $('sessFile').files[0]; $('sessFile').value = '';
+  if (!f) return;
+  try {
+    const o = JSON.parse(await f.text());
+    if (!o || o.v !== 1 || !Array.isArray(o.s)) throw new Error('bad');
+    if (!o.id || o.id === 'autosave') o.id = 's' + Date.now();
+    try { await IDB.put(o); } catch (e) {}
+    loadSession(o); listSessions(); sessMsg(`เปิดไฟล์แล้ว: ${o.name}`);
+  } catch (e) { sessMsg('เปิดไฟล์นี้ไม่ได้ ต้องเป็นไฟล์ .json ที่ดาวน์โหลดจากแอปนี้'); }
+};
+$('btnCloseView').onclick = () => { closeView(); listSessions(); };
+// autosave the running session every 30 s, so a closed tab or dead battery loses little
+setInterval(async () => {
+  if (viewing || samples.length < 20 || Date.now() - lastAuto < 30000) return;
+  lastAuto = Date.now();
+  try { await IDB.put(buildSession('บันทึกอัตโนมัติ', 'autosave')); listSessions(); } catch (e) {}
+}, 5000);
+listSessions();
+
+// ---------- steering wheel sensor (phone on the steering wheel) + under/oversteer ----------
+// Steering-wheel angle: phone gyro integrated about the steering column axis (found in calibration).
+// Car response: yaw rate from the smoothed GPS track x GSM020 speed. Bicycle model:
+//   kinematic road-wheel angle  dk = wheelbase x path curvature = L * yawRate / v
+//   actual road-wheel angle     d  = steering-wheel angle / steering ratio
+//   steer error (d - dk) in the turn direction: + = understeer, - = oversteer
+// Left turns are positive for both steering and yaw. Values on the map lag 1-2 s (GPS smoothing).
+let stCfg = {L: 1.55, ratio: 5, axis: 'alpha', sign: 1, bias: {alpha: 0, beta: 0, gamma: 0}, ok: false};
+try { const j = JSON.parse(localStorage.getItem('gsm020steer') || 'null'); if (j) stCfg = {...stCfg, ...j, bias: {...stCfg.bias, ...(j.bias || {})}}; } catch (e) {}
+const stSave = () => { try { localStorage.setItem('gsm020steer', JSON.stringify(stCfg)); } catch (e) {} };
+let stOn = false, stAngle = 0, stLastT = null, stHist = [], stCal = null, lastAy = 0, prevPlaced = null, yawF = 0, hdgPrev = null, lastUs = null;
+function onMotion(e) {
+  const r = e.rotationRate; if (!r || espSteerOk()) return;
+  const t = Date.now(), dt = stLastT == null ? 0 : Math.min(0.1, (t - stLastT) / 1000);
+  stLastT = t;
+  if (stCal && stCal.kind === 'zero') { stCal.n++; ['alpha', 'beta', 'gamma'].forEach(k => stCal.sum[k] += (r[k] || 0)); return; }
+  if (stCal && stCal.kind === 'left') { ['alpha', 'beta', 'gamma'].forEach(k => stCal.sum[k] += ((r[k] || 0) - stCfg.bias[k]) * dt); stUi(); return; }
+  if (!stCfg.ok) return;
+  const rate = ((r[stCfg.axis] || 0) - stCfg.bias[stCfg.axis]) * stCfg.sign;          // deg/s, left +
+  stAngle += rate * dt;
+  // gyro drift: on a straight at speed (no lateral g, wheel not moving) ease the angle back to centre
+  // only when fresh track data confirms a straight, and only for small residual angles
+  const s = samples[samples.length - 1], fresh = prevPlaced && t - prevPlaced.t < 3000 && prevPlaced.ay != null;
+  if (s && fresh && s.spd > 15 && Math.abs(prevPlaced.ay) < 0.05 && Math.abs(rate) < 5 && Math.abs(stAngle) < 15) stAngle -= stAngle * Math.min(1, 0.2 * dt);
+  stHist.push([t, stAngle]);
+  if (stHist.length > 3000) stHist.splice(0, 1000);
+}
+function steerAt(t) {                         // wheel angle at time t (history is time-ordered)
+  if (!stHist.length || t < stHist[0][0]) return null;
+  let i = stHist.length - 1; while (i > 0 && stHist[i][0] > t) i--;
+  const a = stHist[i], b = stHist[i + 1];
+  if (!b) return t - a[0] < 500 ? a[1] : null;
+  return a[1] + (b[1] - a[1]) * (t - a[0]) / Math.max(1, b[0] - a[0]);
+}
+function bearingDeg(a, b) {
+  const k = Math.PI / 180, y = Math.sin((b.lon - a.lon) * k) * Math.cos(b.lat * k);
+  const x = Math.cos(a.lat * k) * Math.sin(b.lat * k) - Math.sin(a.lat * k) * Math.cos(b.lat * k) * Math.cos((b.lon - a.lon) * k);
+  return Math.atan2(y, x) / k;
+}
+function steerFeed(s) {                       // called for every positioned sample, in time order
+  if (s.imuYaw != null) {                     // ESP32: yaw rate and lateral g measured by the body IMU
+    prevPlaced = s; hdgPrev = null;
+    yawF = s.imuYaw; s.yaw = yawF; s.ay = s.imuAy; lastAy = s.ay;
+    if (Math.abs(s.ay) > maxLatG) { maxLatG = Math.abs(s.ay); $('lgLatMax').textContent = maxLatG.toFixed(2); }
+    ggSoon();
+    steerUsFeed(s, s.spd / 3.6);
+    return;
+  }
+  const p = prevPlaced; prevPlaced = s;
+  if (!p || s.t - p.t > 1500 || s.t <= p.t) { hdgPrev = null; return; }
+  if (distM2(p, s) < 0.3) return;             // too close for a stable heading
+  const h = bearingDeg(p, s);
+  if (hdgPrev != null) {
+    let dh = h - hdgPrev.h; if (dh > 180) dh -= 360; if (dh < -180) dh += 360;
+    const w = -dh / ((s.t - hdgPrev.t) / 1000);                         // deg/s, left +
+    yawF = 0.3 * w + 0.7 * yawF;
+  }
+  hdgPrev = {h, t: s.t};
+  const v = s.spd / 3.6;
+  s.yaw = yawF;
+  s.ay = v * yawF * Math.PI / 180 / G;                                 // lateral g, left +
+  lastAy = s.ay;
+  if (Math.abs(s.ay) > maxLatG) { maxLatG = Math.abs(s.ay); $('lgLatMax').textContent = maxLatG.toFixed(2); }
+  ggSoon();
+  steerUsFeed(s, v);
+}
+function steerUsFeed(s, v) {                  // wheel angle at this sample -> under/oversteer
+  const sw = s.swEsp != null ? s.swEsp : steerAt(s.t);
+  if (sw != null && (stCfg.ok || s.swEsp != null)) {
+    s.sw = sw;
+    if (v > 4 && Math.abs(s.ay) > 0.15) {
+      const dk = stCfg.L * (yawF * Math.PI / 180) / v * 180 / Math.PI;  // kinematic road-wheel angle, deg
+      const d = sw / stCfg.ratio;
+      s.us = (d - dk) * Math.sign(dk);                                   // + understeer, - oversteer
+      lastUs = s;
+    }
+  }
+}
+function usColor(x) {
+  if (x.us == null) return 'rgb(120,130,140)';
+  const t = Math.min(1, Math.abs(x.us) / 3), g = [120, 130, 140];
+  const to = x.us > 0 ? [52, 152, 255] : [231, 76, 60];
+  return `rgb(${g.map((c, i) => Math.round(c + (to[i] - c) * t))})`;
+}
+const sideTxt = a => a == null ? '-' : Math.abs(a) < 0.5 ? 'ตรง 0°' : `${a > 0 ? 'ซ้าย' : 'ขวา'} ${Math.abs(a).toFixed(0)}°`;
+function stUi() {
+  $('stBtn').textContent = stOn ? '■ หยุดเซ็นเซอร์พวงมาลัย' : '▶ เริ่มเซ็นเซอร์พวงมาลัย';
+  $('stBtn').classList.toggle('on', stOn);
+  $('stL').value = $('stL').value || stCfg.L; $('stR').value = $('stR').value || stCfg.ratio;
+  let st;
+  if (!stOn) st = 'ติดมือถือที่พวงมาลัยให้แน่น แล้วกด "เริ่มเซ็นเซอร์พวงมาลัย"';
+  else if (stCal && stCal.kind === 'zero') st = 'อย่าขยับพวงมาลัย กำลังตั้งศูนย์ ...';
+  else if (stCal && stCal.kind === 'left') { const m = Math.max(...['alpha', 'beta', 'gamma'].map(k => Math.abs(stCal.sum[k]))); st = `หมุนพวงมาลัยไปทางซ้ายประมาณ 90° ค้างไว้ แล้วกด "เสร็จ" (ตอนนี้ ${m.toFixed(0)}°)`; }
+  else if (!stCfg.ok) st = 'ยังไม่ได้ปรับเทียบ: ทำขั้น ① และ ② ด้านล่าง';
+  else st = 'พร้อม · ค่าอันเดอร์/โอเวอร์สเตียร์คำนวณเมื่อเข้าโค้ง (แรง G ด้านข้างเกิน 0.15 g) และช้ากว่าจริงประมาณ 1–2 วินาที';
+  $('stStatus').textContent = st;
+  $('stCalZero').disabled = !stOn; $('stCalLeft').disabled = !stOn || !stCfg.bias;
+  $('stCalLeft').textContent = stCal && stCal.kind === 'left' ? '✓ เสร็จ (หมุนซ้ายค้างไว้แล้ว)' : '② หมุนซ้าย 90°';
+}
+function wheelShow(sw, us) {
+  $('wheelW').classList.toggle('show', sw != null);
+  if (sw == null) return;
+  $('wheelG').setAttribute('transform', `rotate(${(-sw).toFixed(1)})`);   // left = counter-clockwise
+  $('wheelTxt').textContent = sideTxt(sw);
+  const u = $('wheelUs');
+  u.hidden = us == null;
+  if (us != null) {
+    u.textContent = Math.abs(us) < 0.5 ? `สมดุล ${us >= 0 ? '+' : ''}${us.toFixed(1)}°` : `${us > 0 ? 'อันเดอร์' : 'โอเวอร์'} ${us > 0 ? '+' : ''}${us.toFixed(1)}°`;
+    u.style.color = Math.abs(us) < 0.5 ? '#2ecc71' : us > 0 ? '#5aa9ff' : '#ff6b6b';
+  }
+}
+function stTick() {
+  if (!$('stBox')) return;
+  const sw = espSteerOk() ? espSteerNow : stOn && stCfg.ok ? stAngle : null;
+  if (!pbCur) wheelShow(sw, lastUs && Date.now() - lastUs.t < 4000 ? lastUs.us : null);
+  $('stWheel').textContent = sideTxt(sw);
+  $('stRoad').textContent = sw == null ? '-' : `${(sw / stCfg.ratio).toFixed(1)}°`;
+  $('stBar').style.left = sw == null ? '50%' : `${50 - Math.max(-48, Math.min(48, sw / 180 * 48))}%`;
+  const s = samples[samples.length - 1];
+  $('stAy').textContent = prevPlaced && prevPlaced.ay != null ? `${Math.abs(prevPlaced.ay).toFixed(2)} g ${prevPlaced.ay > 0.05 ? 'ซ้าย' : prevPlaced.ay < -0.05 ? 'ขวา' : ''}` : '-';
+  const u = lastUs && Date.now() - lastUs.t < 4000 ? lastUs.us : null;
+  const el = $('stUs');
+  if (u == null) { el.textContent = 'ทางตรง / ไม่มีข้อมูลโค้ง'; el.style.color = ''; }
+  else if (Math.abs(u) < 0.5) { el.textContent = `สมดุล ${u >= 0 ? '+' : ''}${u.toFixed(1)}°`; el.style.color = 'var(--ok)'; }
+  else { el.textContent = `${u > 0 ? 'อันเดอร์สเตียร์' : 'โอเวอร์สเตียร์'} ${u > 0 ? '+' : ''}${u.toFixed(1)}°`; el.style.color = u > 0 ? '#3498ff' : '#e74c3c'; }
+}
+setInterval(stTick, 100);
+$('stBtn').onclick = async () => {
+  if (stOn) { window.removeEventListener('devicemotion', onMotion); stOn = false; stCal = null; stUi(); return; }
+  try { if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) { const r = await DeviceMotionEvent.requestPermission(); if (r !== 'granted') throw new Error('ไม่ได้รับอนุญาต'); } }
+  catch (e) { $('stStatus').textContent = 'ใช้เซ็นเซอร์ไม่ได้: ' + e.message; return; }
+  window.addEventListener('devicemotion', onMotion);
+  stOn = true; stAngle = 0; stHist = []; stLastT = null; stUi();
+};
+$('stCalZero').onclick = () => {
+  stCal = {kind: 'zero', n: 0, sum: {alpha: 0, beta: 0, gamma: 0}}; stUi();
+  setTimeout(() => {
+    if (!stCal || stCal.kind !== 'zero') return;
+    const n = Math.max(1, stCal.n); stCfg.bias = {alpha: stCal.sum.alpha / n, beta: stCal.sum.beta / n, gamma: stCal.sum.gamma / n};
+    stCal = null; stAngle = 0; stHist = []; stSave(); stUi();
+    $('stStatus').textContent = stCfg.ok ? 'ตั้งศูนย์แล้ว' : 'ตั้งศูนย์แล้ว ต่อไปทำขั้น ② หมุนซ้าย 90°';
+  }, 2000);
+};
+$('stCalLeft').onclick = () => {
+  if (!stCal || stCal.kind !== 'left') { stCal = {kind: 'left', sum: {alpha: 0, beta: 0, gamma: 0}}; stLastT = null; stUi(); return; }
+  const k = ['alpha', 'beta', 'gamma'].reduce((a, b) => Math.abs(stCal.sum[b]) > Math.abs(stCal.sum[a]) ? b : a);
+  const turned = stCal.sum[k];
+  stCal = null;
+  if (Math.abs(turned) < 30) { $('stStatus').textContent = 'หมุนน้อยเกินไป ลองใหม่ หมุนซ้ายประมาณ 90°'; stUi(); return; }
+  stCfg.axis = k; stCfg.sign = turned > 0 ? 1 : -1; stCfg.ok = true;
+  stAngle = Math.abs(turned); stHist = []; stSave(); stUi();
+  $('stStatus').textContent = `ปรับเทียบแล้ว วัดได้ ${Math.abs(turned).toFixed(0)}° (ถ้าหมุนไป 90° จริง ค่านี้ควรใกล้ 90) คืนพวงมาลัยตรงได้เลย`;
+};
+['stL', 'stR'].forEach(id => $(id).onchange = () => {
+  const L = parseFloat($('stL').value), R = parseFloat($('stR').value);
+  if (L > 0.3) stCfg.L = L; if (R > 0.5) stCfg.ratio = R; stSave();
+});
+$('stL').value = stCfg.L; $('stR').value = stCfg.ratio;
+stUi();
+
+// ---------- G-G diagram: longitudinal vs lateral g ----------
+let ggPending = false;
+function ggSoon() { if (!ggPending) { ggPending = true; requestAnimationFrame(() => { ggPending = false; ggDraw(); }); } }
+function ggDraw() {
+  const cv = $('gg'), W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (!W || !H) return;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const sets = viewSets();
+  const pts = samples.filter(x => x.ay != null && sets.some(r => x.t >= r.from && x.t <= r.to && !r.faint));
+  let mx = 0.5; pts.forEach(x => { mx = Math.max(mx, Math.abs(x.ay), Math.abs(x.acc / G)); });
+  const R = Math.ceil(mx * 2 + 0.2) / 2;                       // ring range, 0.5 g steps
+  const cx = W / 2, cy = H / 2, sc = (Math.min(W, H) / 2 - 22) / R;
+  g.strokeStyle = '#2a313b'; g.fillStyle = '#8a96a3'; g.font = '11px system-ui'; g.lineWidth = 1;
+  for (let r = 0.5; r <= R + 1e-6; r += 0.5) { g.beginPath(); g.arc(cx, cy, r * sc, 0, Math.PI * 2); g.stroke(); g.fillText(`${r.toFixed(1)}g`, cx + 3, cy - r * sc + 12); }
+  g.beginPath(); g.moveTo(cx - R * sc, cy); g.lineTo(cx + R * sc, cy); g.moveTo(cx, cy - R * sc); g.lineTo(cx, cy + R * sc); g.stroke();
+  g.fillText('เร่ง', cx + 4, 14); g.fillText('เบรก', cx + 4, H - 6); g.fillText('ซ้าย', 4, cy - 4); g.fillText('ขวา', W - 28, cy - 4);
+  // left turns plotted on the left, acceleration up, braking down
+  let best = 0;
+  pts.forEach(x => {
+    const lon = x.acc / G, tot = Math.hypot(lon, x.ay); best = Math.max(best, tot);
+    g.fillStyle = color(x.spd); g.globalAlpha = 0.75;
+    g.beginPath(); g.arc(cx - x.ay * sc, cy - lon * sc, 2.2, 0, Math.PI * 2); g.fill();
+  });
+  g.globalAlpha = 1;
+  const last = pts[pts.length - 1];
+  if (last && last === prevPlaced) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(cx - last.ay * sc, cy - last.acc / G * sc, 6, 0, Math.PI * 2); g.stroke(); }
+  $('ggInfo').textContent = pts.length ? `สูงสุดรวม ${best.toFixed(2)} g · ด้านข้าง ${Math.max(0, ...pts.map(x => Math.abs(x.ay))).toFixed(2)} g` : 'ยังไม่มีข้อมูลโค้ง (ต้องมีเส้นทางบนแผนที่)';
+}
+new ResizeObserver(ggDraw).observe($('gg'));
+
+// ---------- reference lap + deltas ----------
+let refMode = 'best';
+try { refMode = localStorage.getItem('gsm020ref') === 'prev' ? 'prev' : 'best'; } catch (e) {}
+const fmtDelta = ms => (ms < 0 ? '-' : '+') + (Math.abs(ms) / 1000).toFixed(ms != null && Math.abs(ms) < 10000 ? 2 : 1) + ' s';
+function refLap() {
+  if (!laps.length) return null;
+  if (refMode === 'prev') return laps[laps.length - 1];
+  return laps.reduce((a, l) => l.ms < a.ms ? l : a);
+}
+function timeAtDist(lap, x) {              // ms into the reference lap when it had covered x metres
+  const p = lap.prof;
+  if (!p.length || x > p[p.length-1][0]) return null;
+  for (let i = 1; i < p.length; i++) {
+    if (p[i][0] >= x) {
+      const [d0, t0] = p[i-1], [d1, t1] = p[i];
+      return d1 > d0 ? t0 + (t1 - t0) * (x - d0) / (d1 - d0) : t1;
+    }
+  }
+  return null;
+}
+function liveDelta() {                     // + slower / - faster than the reference at the same distance
+  const r = refLap(), s = samples[samples.length - 1];
+  if (!r || !lastCross || !s || s.t < lastCross.t) return null;
+  const tr = timeAtDist(r, s.dist - lastCross.dist);
+  return tr == null ? null : (s.t - lastCross.t) - tr;
+}
+function setRef(m) {
+  refMode = m;
+  try { localStorage.setItem('gsm020ref', m); } catch (e) {}
+  document.querySelectorAll('.seg [data-ref]').forEach(b => b.classList.toggle('sel', b.dataset.ref === m));
+  $('tvLiveLbl').textContent = m === 'best' ? 'ต่างจากรอบดีที่สุด (ตอนนี้)' : 'ต่างจากรอบที่แล้ว (ตอนนี้)';
+  lapUi();
+}
+document.querySelectorAll('.seg [data-ref]').forEach(b => b.onclick = () => setRef(b.dataset.ref));
+
+// ---------- full-screen timer ----------
+let wakeLock = null;
+$('btnTv').onclick = async () => {
+  $('tv').classList.add('show');
+  try { await document.documentElement.requestFullscreen(); } catch (e) {}
+  try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+};
+$('tvClose').onclick = async () => {
+  $('tv').classList.remove('show');
+  try { if (document.fullscreenElement) await document.exitFullscreen(); } catch (e) {}
+  try { wakeLock && await wakeLock.release(); } catch (e) {}
+  wakeLock = null;
+};
+function setDeltaEl(el, ms) {
+  el.textContent = ms == null ? '-' : fmtDelta(ms);
+  el.classList.toggle('neg', ms != null && ms < 0);
+  el.classList.toggle('pos', ms != null && ms > 0);
+}
+function tvTick() {
+  if (!$('tv').classList.contains('show')) return;
+  const best = laps.length ? laps.reduce((a, l) => l.ms < a.ms ? l : a) : null;
+  const last = laps[laps.length - 1];
+  $('tvLapNo').textContent = lastCross ? `${runWord()}ที่ ${laps.length + 1}` : (tMode === 'rally' ? 'รอออกสตาร์ท' : 'รอผ่านจุดสตาร์ท');
+  $('tvCurLbl').textContent = `เวลา${runWord()}นี้`;
+  $('tvSecs').innerHTML = $('secNow').innerHTML;
+  $('tvCur').textContent = $('lapCur').textContent;
+  setDeltaEl($('tvLive'), liveDelta());
+  $('tvLast').textContent = last ? fmtLap(last.ms) : '-';
+  // last lap compared with the selected reference: best lap, or the lap before it
+  let d = null;
+  if (last && refMode === 'best' && best !== last) d = last.ms - best.ms;
+  if (last && refMode === 'prev' && laps.length > 1) d = last.ms - laps[laps.length - 2].ms;
+  $('tvLastD').textContent = last ? (d == null ? (best === last ? 'ดีที่สุด' : '') : fmtDelta(d)) : '';
+  $('tvLastD').className = 'lbl ' + (d == null ? '' : d < 0 ? 'neg' : 'pos');
+  document.querySelector('#tv .tvt.best .lbl').firstChild.textContent = `🏆 ${runWord()}ดีที่สุด `;
+  document.querySelector('#tv .tvt.last .lbl').textContent = `${runWord()}ล่าสุด`;
+  $('tvBest').textContent = best ? fmtLap(best.ms) : '-';
+  $('tvBestN').textContent = best ? `รอบที่ ${best.n}` : '';
+  const s = samples[samples.length - 1];
+  $('tvSpd').textContent = s ? s.spd.toFixed(0) : '0';
+  $('tvPw').textContent = s && s.pw != null ? Math.round(s.pw) : '0';
+}
+setInterval(tvTick, 100);
+setRef(refMode);
+
+// ---------- live broadcast (MQTT over WebSocket; viewer = viewer/index.html) ----------
+const BROKER = 'wss://broker.emqx.io:8084/mqtt', ROOT = 'gsm020tracker';
+let room = null, mq = null, liveOn = false, lastPubLive = 0, lastPubTrack = 0, liveWake = null;
+try { room = localStorage.getItem('gsm020room'); } catch (e) {}
+const newRoom = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+if (!room) { room = newRoom(); try { localStorage.setItem('gsm020room', room); } catch (e) {} }
+const viewerUrl = () => location.origin + location.pathname.replace(/[^/]*$/, '') + 'viewer/#' + room;
+function liveUi(st) {
+  if (st) $('liveStatus').textContent = st;
+  $('btnLive').textContent = liveOn ? '■ หยุดถ่ายทอดสด' : '● เริ่มถ่ายทอดสด';
+  $('btnLive').classList.toggle('on', liveOn);
+  $('btnLiveRoom').disabled = liveOn;
+  $('liveLink').textContent = viewerUrl();
+}
+const pub = (sub, obj, retain) => { if (mq && mq.connected) mq.publish(`${ROOT}/${room}/${sub}`, obj === '' ? '' : JSON.stringify(obj), {qos:0, retain:!!retain}); };
+const r1 = (v, d) => Math.round(v * 10**d) / 10**d;
+function lapState() {
+  const best = laps.length ? laps.reduce((a, l) => l.ms < a.ms ? l : a) : null, last = laps[laps.length - 1];
+  return { n: laps.length, el: lastCross ? Date.now() - lastCross.t : null, ref: refMode,
+           last: last ? last.ms : null, prev: laps.length > 1 ? laps[laps.length - 2].ms : null,
+           best: best ? best.ms : null, bestN: best ? best.n : null, d: liveDelta(),
+           start: tPts.length ? {lat:tPts[0].lat, lon:tPts[0].lon, r:tPts[0].r} : null,
+           mode: tMode, pts: tPts.map((p, i) => ({lat:p.lat, lon:p.lon, r:p.r, label:ptLabel(i).replace('|', '→')})),
+           secs: curSecs.slice(), secEl: secStart ? Date.now() - secStart.t : null, nSec: nSectors(), bestSecs: bestSecs(),
+           lc: lastCross ? lastCross.t : null, lt0: last ? last.t0 : null, lt1: last ? last.t1 : null };
+}
+// snapshot of the acceleration test for the live viewer
+function accSnap() {
+  const show = accRun || accRuns[accRuns.length - 1] || null, h = show ? accKey(show) : null;
+  const hits = accRuns.map(accKey).filter(Boolean).map(x => x.ms), best = hits.length ? Math.min(...hits) : null;
+  const st = accState === 'run' ? 'run' : accState === 'ready' ? 'ready' : (accRuns.length && accLastMsg.startsWith('ได้ผล') ? 'done' : 'wait');
+  return { mode: accMode, label: accLabel(), st, n: accRuns.length,
+    el: accRun ? Math.round(accRun.el) : null, v: accRun ? r1(accRun.v, 1) : null, d: accRun ? r1(accRun.d, 1) : null,
+    hit: h ? Math.round(h.ms) : null, trap: h ? r1(accMode === 'dist' ? h.v : h.d, 1) : null, best: best == null ? null : Math.round(best),
+    splits: !show ? [] : accMode === 'dist'
+      ? dTargets().map(x => [`${x} m`, show.dist[x] ? Math.round(show.dist[x].ms) : null, x === accT.dist])
+      : vTargets().map(x => [`0–${x}`, show.spd[x] ? Math.round(show.spd[x].ms) : null, x === accT.spd]),
+    runs: accRuns.slice(-30).map(r => { const k = accKey(r); return [r.n, k ? Math.round(k.ms) : null, k ? r1(accMode === 'dist' ? k.v : k.d, 1) : null, r1(r.max, 1)]; }) };
+}
+
+// track row (v2): [t, speed, lat|null, lon|null, longitudinal g, distance m]
+const trow = x => [x.t, r1(x.spd,1), x.lat === undefined ? null : r1(x.lat,6), x.lon === undefined ? null : r1(x.lon,6), r1(x.acc / G, 2), r1(x.dist, 1),
+                   x.us == null ? null : r1(x.us, 2), x.sw == null ? null : r1(x.sw, 1), x.ay == null ? null : r1(x.ay, 2)];
+const brow = z => [z.t, r1(z.lat,6), r1(z.lon,6), r1(z.v0,1), r1(z.v1,1), r1(z.peak,2), Math.round(z.ms), r1(z.m,1)];
+let placedQ = [], pubBz = 0;
+function publishTrack() {
+  lastPubTrack = Date.now();
+  const step = Math.max(1, Math.ceil(samples.length / 3000));
+  const rows = [];
+  for (let i = 0; i < samples.length; i += step) rows.push(trow(samples[i]));
+  if (samples.length && (samples.length - 1) % step) rows.push(trow(samples[samples.length - 1]));
+  pub('track', {fmt:2, max:r1(maxSpd,1), dist:Math.round(distM), pts:rows, brk: brkZones.map(brow),
+                laps: laps.map(l => [l.n, l.ms, r1(l.max,1), r1(l.avg,1), l.secs, Math.round(l.maxPw || 0), l.t0, l.t1]), lap: lapState(), ac: accSnap()}, true);
+  pubBz = brkZones.length;
+}
+function liveTick() {
+  if (!liveOn || !mq || !mq.connected) return;
+  const s = samples[samples.length - 1], now = Date.now();
+  if (now - lastPubLive >= 200) {
+    lastPubLive = now;
+    const g = gps && now - gps.t < 5000 ? gps : null;
+    pub('live', { t: now, spd: s ? r1(s.spd,1) : 0, acc: s ? r1(s.acc / G, 2) : 0, max: r1(maxSpd,1),
+                  avg: samples.length ? r1(samples.reduce((a,x)=>a+x.spd,0)/samples.length,1) : 0,
+                  dist: Math.round(distM), sats: Number($('sSats').textContent) || 0,
+                  ...(batLvl != null && src !== 'phone' ? {bat: batLvl} : {}),
+                  pw: s ? Math.round(s.pw || 0) : 0, pmax: Math.round(maxPw),
+                  ...(g ? {lat: r1(g.lat,7), lon: r1(g.lon,7)} : {}), lap: lapState(), ac: accSnap(),
+                  ...(s ? {tt: s.t, dd: r1(s.dist, 1)} : {}),
+                  ...(stOn && stCfg.ok ? {sw: r1(stAngle, 1), us: lastUs && Date.now() - lastUs.t < 4000 ? r1(lastUs.us, 2) : null} : {}),
+                  np: placedQ.splice(0, 400).map(trow),
+                  bz: (pubBz = Math.min(pubBz, brkZones.length), brkZones.slice(pubBz).map(brow)) });
+    pubBz = brkZones.length;
+  }
+  if (now - lastPubTrack >= 5000) publishTrack();
+}
+setInterval(liveTick, 200);
+async function startLive() {
+  if (typeof mqtt === 'undefined') { liveUi('โหลดระบบถ่ายทอดสดไม่ได้ (ต้องมีอินเทอร์เน็ต)'); return; }
+  liveOn = true; liveUi('กำลังเชื่อมต่อเซิร์ฟเวอร์ ...');
+  mq = mqtt.connect(BROKER, {clientId:'gsm020-' + room + '-' + Math.random().toString(16).slice(2,8), clean:true, reconnectPeriod:2000});
+  mq.on('connect', () => { liveUi('🔴 กำลังถ่ายทอดสด'); publishTrack(); });
+  mq.on('reconnect', () => liveUi('เน็ตหลุด กำลังต่อใหม่ ...'));
+  mq.on('error', e => liveUi('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้: ' + e.message));
+  try { liveWake = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+function stopLive() {
+  if (mq) { pub('live', {end:true}); pub('track', '', true); const m = mq; setTimeout(() => m.end(true), 400); }
+  mq = null; liveOn = false;
+  try { liveWake && liveWake.release(); } catch (e) {}
+  liveWake = null; liveUi('ปิดอยู่');
+}
+$('btnLive').onclick = () => liveOn ? stopLive() : startLive();
+$('btnLiveRoom').onclick = () => { room = newRoom(); try { localStorage.setItem('gsm020room', room); } catch (e) {} liveUi('เปลี่ยนรหัสห้องแล้ว ลิงก์เดิมใช้ไม่ได้อีก'); };
+$('btnLiveCopy').onclick = async () => { try { await navigator.clipboard.writeText(viewerUrl()); liveUi('คัดลอกลิงก์แล้ว'); } catch (e) { liveUi('คัดลอกไม่ได้ กดค้างที่ลิงก์เพื่อคัดลอก'); } };
+$('btnLiveShare').onclick = async () => {
+  try { await navigator.share({title:'GSM020 Live', text:'ดูความเร็วและเวลาต่อรอบสด', url:viewerUrl()}); }
+  catch (e) { $('btnLiveCopy').onclick(); }
+};
+liveUi();
+
+drawChart();
+}
+</script>
+</body>
+</html>

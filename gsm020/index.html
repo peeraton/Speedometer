@@ -164,7 +164,7 @@
 </style>
 </head>
 <body>
-<header><div class="dot" id="dot"></div><h1>GSM020 Speed Tracker <span style="font-size:11px;color:var(--mut);font-weight:400">v2026.12.06-1</span></h1><span id="devName" class="note"></span></header>
+<header><div class="dot" id="dot"></div><h1>GSM020 Speed Tracker <span style="font-size:11px;color:var(--mut);font-weight:400">v2026.12.14-1</span></h1><span id="devName" class="note"></span></header>
 <div class="bar">
   <button class="pri" id="btnConnect">เชื่อมต่อ GSM020</button>
   <button id="btnStop">หยุด</button>
@@ -190,6 +190,8 @@
   <div class="st"><b id="sMaxAcc">0.00</b><span>ความเร่งสูงสุด g</span></div>
   <div class="st"><b id="sPw">0</b><span>กำลัง W <span id="sPwHp"></span></span></div>
   <div class="st"><b id="sMaxPw">0</b><span>กำลังสูงสุด W <span id="sMaxPwHp"></span></span></div>
+  <div class="st"><b id="sHr">-</b><span>หัวใจ bpm · สูงสุด <span id="sHrMax">-</span></span></div>
+  <div class="st" style="display:flex;align-items:center;justify-content:center"><button id="btnHr" style="min-height:40px;padding:6px 10px;font-size:13px">♥ เชื่อมสายวัดหัวใจ</button></div>
   <div class="st" style="display:flex;align-items:center;justify-content:center"><button id="btnPwSet" style="min-height:40px;padding:6px 10px;font-size:13px">ตั้งค่ากำลัง</button></div>
 </div>
 
@@ -550,6 +552,7 @@ function ingest(t, spd, dist, pos, alpha, extra) {
   }
   if (extra && extra.imuAx != null) acc = extra.imuAx * G;            // ESP32: measured forward acceleration
   const s = {t, spd, acc, dist, ...(extra || {})};
+  if (hrNow != null && Date.now() - hrAt < 5000) s.hr = hrNow;
   s.pw = powerW(s.spd, s.acc);
   if (s.pw > maxPw) maxPw = s.pw;
   samples.push(s);
@@ -1158,13 +1161,55 @@ $('btnDemo').onclick = () => {
 $('btnCsv').onclick = () => {
   if (!samples.length) { msg('ยังไม่มีข้อมูล'); return; }
   const f = (v, d) => v == null ? '' : v.toFixed(d);
-  const csv = 'time,speed_kmh,accel_ms2,accel_g,distance_m,power_w,lat,lon,steer_wheel_deg,lateral_g,yaw_dps,understeer_deg,roll_deg,pitch_deg,slip_deg\n' + samples.map(s =>
-    `${new Date(s.t).toISOString()},${s.spd.toFixed(2)},${s.acc.toFixed(3)},${(s.acc/G).toFixed(3)},${s.dist.toFixed(1)},${Math.round(s.pw || 0)},${s.lat ?? ''},${s.lon ?? ''},${f(s.sw, 1)},${f(s.ay, 3)},${f(s.yaw, 1)},${f(s.us, 2)},${f(s.roll, 2)},${f(s.pitch, 2)},${f(s.slip, 2)}`).join('\n');
+  const csv = 'time,speed_kmh,accel_ms2,accel_g,distance_m,power_w,lat,lon,steer_wheel_deg,lateral_g,yaw_dps,understeer_deg,roll_deg,pitch_deg,slip_deg,heart_rate_bpm\n' + samples.map(s =>
+    `${new Date(s.t).toISOString()},${s.spd.toFixed(2)},${s.acc.toFixed(3)},${(s.acc/G).toFixed(3)},${s.dist.toFixed(1)},${Math.round(s.pw || 0)},${s.lat ?? ''},${s.lon ?? ''},${f(s.sw, 1)},${f(s.ay, 3)},${f(s.yaw, 1)},${f(s.us, 2)},${f(s.roll, 2)},${f(s.pitch, 2)},${f(s.slip, 2)},${s.hr ?? ''}`).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
   a.download = `gsm020_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.csv`;
   a.click();
 };
+// ---------- Heart-rate strap (standard BLE Heart Rate Service: Magene H64/H303, Polar, Garmin, Wahoo ...) ----------
+// Works alongside any data source. The latest bpm (if under 5 s old) is stored in every sample and the CSV.
+var hrNow = null, hrAt = 0, hrMax = 0, hrDev = null, hrWant = false;
+function hrUi(text) {
+  const fresh = hrNow != null && Date.now() - hrAt < 5000;
+  $('sHr').textContent = fresh ? hrNow : '-';
+  $('sHrMax').textContent = hrMax || '-';
+  $('btnHr').textContent = text || (hrDev && hrDev.gatt.connected ? `♥ ${hrDev.name || 'สายวัดหัวใจ'} · ตัดการเชื่อมต่อ` : '♥ เชื่อมสายวัดหัวใจ');
+}
+function hrOnValue(e) {
+  const v = e.target.value, flags = v.getUint8(0);
+  const bpm = flags & 1 ? v.getUint16(1, true) : v.getUint8(1);
+  if (bpm > 0 && bpm < 255) { hrNow = bpm; hrAt = Date.now(); hrMax = Math.max(hrMax, bpm); }
+  hrUi();
+}
+async function hrStart() {
+  const ch = await (await (await hrDev.gatt.connect()).getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement');
+  ch.addEventListener('characteristicvaluechanged', hrOnValue);
+  await ch.startNotifications();
+  hrUi();
+}
+async function hrConnect() {
+  if (!navigator.bluetooth) { msg('เบราว์เซอร์นี้ไม่รองรับ Bluetooth (ใช้ Chrome บน Android หรือคอม)'); return; }
+  if (hrDev && hrDev.gatt.connected) { hrWant = false; hrDev.gatt.disconnect(); hrUi(); return; }
+  try {
+    hrDev = await navigator.bluetooth.requestDevice({filters: [{services: ['heart_rate']}]});
+    hrWant = true;
+    hrDev.addEventListener('gattserverdisconnected', async () => {
+      hrUi();
+      for (let i = 0; i < 5 && hrWant; i++) {               // strap moved out of range: try to come back
+        hrUi('♥ กำลังเชื่อมต่อใหม่ ...');
+        await new Promise(r => setTimeout(r, 2000));
+        try { await hrStart(); return; } catch (e) {}
+      }
+      hrUi();
+    });
+    hrUi('♥ กำลังเชื่อมต่อ ...');
+    await hrStart();
+  } catch (e) { if (e.name !== 'NotFoundError') msg('เชื่อมสายวัดหัวใจไม่สำเร็จ: ' + e.message); hrUi(); }
+}
+$('btnHr').onclick = hrConnect;
+setInterval(() => hrUi(), 1000);
 // ---------- ESP32 CarLogger (GPS M10 + body IMU + steering IMU), see esp32_carlogger/README.md ----------
 // 42-byte little-endian packet at 25 Hz on one notify characteristic. Steering is RIGHT + in the packet,
 // LEFT + in this app. A sample (map point) is made for every new GPS fix (10 Hz); the IMU values are

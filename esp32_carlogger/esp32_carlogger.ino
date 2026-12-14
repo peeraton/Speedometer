@@ -45,6 +45,9 @@ static const int      RING_N      = 1500;   // 60 s of packets kept while BLE is
 
 // commands written to CMD_UUID
 enum : uint8_t { CMD_STEER_ZERO = 0x01, CMD_STEER_LEARN = 0x02, CMD_BODY_LEVEL = 0x03, CMD_FORGET = 0x7F };
+// GPS update rate: write 0x20 + Hz (1..20), e.g. 0x2A = 10 Hz. Saved in flash.
+static const uint8_t CMD_GPS_RATE = 0x20, GPS_HZ_MAX = 20;
+static uint8_t gpsHz = 10;
 
 // ----------------------------- packet --------------------------------
 #pragma pack(push, 1)
@@ -175,6 +178,8 @@ static void saveCal() {
   prefs.putBytes("g0", &g0, sizeof(g0));
 }
 static void loadCal() {
+  gpsHz = prefs.getUChar("gpsHz", 10);
+  if (gpsHz < 1 || gpsHz > GPS_HZ_MAX) gpsHz = 10;
   bodyLeveled = prefs.getBool("lvl", false);
   if (bodyLeveled) prefs.getBytes("R", levelR, sizeof(levelR));
   axisOk = prefs.getBool("axOk", false);
@@ -203,17 +208,48 @@ static void valset(const uint32_t *keys, const uint32_t *vals, const uint8_t *si
   }
   ubxSend(0x06, 0x8A, pl, p);
 }
+static volatile int gpsAck = -1;   // -1 no answer, 1 ACK, 0 NAK (for CFG-VALSET)
+static void gpsPoll();
+static void gpsWaitAck(const char *what) {
+  gpsAck = -1; uint32_t t0 = millis();
+  while (gpsAck < 0 && millis() - t0 < 500) { gpsPoll(); delay(1); }
+  Serial.printf("GPS config %-12s: %s\n", what, gpsAck == 1 ? "ACK (accepted)" : gpsAck == 0 ? "NAK (REJECTED)" : "no answer");
+}
+// update rate + satellite systems. Above 10 Hz the M10 needs fewer systems:
+// GPS + Galileo only (GLONASS and BeiDou off). Changing systems restarts the GPS briefly.
+static void gpsApplyRate() {
+  bool fast = gpsHz > 10;
+  { const uint32_t k[] = {0x1031001F, 0x10310021, 0x10310022, 0x10310025};   // GPS, GAL, BDS, GLO enable
+    const uint32_t v[] = {1, 1, fast ? 0u : 1u, fast ? 0u : 1u};
+    const uint8_t  s[] = {1, 1, 1, 1};
+    valset(k, v, s, 4); gpsWaitAck(fast ? "gnss GPS+GAL" : "gnss all"); }
+  { const uint32_t k[] = {0x30210001}; const uint32_t v[] = {1000u / gpsHz}; const uint8_t s[] = {2};
+    valset(k, v, s, 1); gpsWaitAck("rate"); }
+  Serial.printf("GPS rate set to %u Hz\n", gpsHz);
+}
 static void gpsConfigure() {
   // 1) switch the module's UART to 115200, whatever baud it is on now
   const uint32_t bauds[] = {38400, 9600, 115200, 57600, 230400};
   const uint32_t kBaud[] = {0x40520001}; const uint32_t vBaud[] = {115200}; const uint8_t sBaud[] = {4};
   for (uint32_t b : bauds) { Serial2.updateBaudRate(b); delay(30); valset(kBaud, vBaud, sBaud, 1); Serial2.flush(); delay(60); }
   Serial2.updateBaudRate(115200); delay(100);
-  // 2) 10 Hz, UBX-NAV-PVT on, NMEA off
-  const uint32_t k[] = {0x30210001, 0x20910007, 0x10740002, 0x10740001};
-  const uint32_t v[] = {100, 1, 0, 1};
-  const uint8_t  s[] = {2, 1, 1, 1};
-  valset(k, v, s, 4);
+  // 2) each group sent on its own, so one rejected key cannot cancel the others;
+  //    the GPS answer (ACK = accepted, NAK = rejected) is printed for each
+  { // UBX-NAV-PVT on, NMEA off
+    const uint32_t k[] = {0x20910007, 0x10740002, 0x10740001};
+    const uint32_t v[] = {1, 0, 1};
+    const uint8_t  s[] = {1, 1, 1};
+    valset(k, v, s, 3); gpsWaitAck("output");
+  }
+  gpsApplyRate();
+  { // dynamic model = automotive (4)
+    const uint32_t k[] = {0x20110021}; const uint32_t v[] = {4}; const uint8_t s[] = {1};
+    valset(k, v, s, 1); gpsWaitAck("automotive");
+  }
+  { // static hold: below 0.5 m/s position is held (speed 0) until moved > 10 m
+    const uint32_t k[] = {0x20250038, 0x3025003B}; const uint32_t v[] = {50, 10}; const uint8_t s[] = {1, 2};
+    valset(k, v, s, 2); gpsWaitAck("static hold");
+  }
 }
 static int32_t rdI4(const uint8_t *p) { return (int32_t)((uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24); }
 static void onNavPvt(const uint8_t *p, uint16_t len) {
@@ -241,7 +277,10 @@ static void gpsPoll() {
       case 5: len |= c << 8; ca += c; cb += ca; idx = 0; st = len > sizeof(buf) ? 0 : (len ? 6 : 7); break;
       case 6: buf[idx++] = c; ca += c; cb += ca; if (idx >= len) st = 7; break;
       case 7: st = c == ca ? 8 : 0; break;
-      case 8: if (c == cb && cls == 0x01 && id == 0x07) onNavPvt(buf, len); st = 0; break;
+      case 8:
+        if (c == cb && cls == 0x01 && id == 0x07) onNavPvt(buf, len);
+        if (c == cb && cls == 0x05 && len >= 2 && buf[0] == 0x06 && buf[1] == 0x8A) gpsAck = id == 0x01 ? 1 : 0;
+        st = 0; break;
     }
   }
 }
@@ -376,7 +415,9 @@ static void steerGyro(V3 ws, float dt) {
     }
   } else straightSinceMs = 0;
 }
+static bool bnoPresent = false;
 static void steerPoll() {
+  if (!bnoPresent) return;          // no BNO085: polling it would stall the loop
   if (bno.wasReset()) { bno.enableGyro(5); bno.enableGravity(10); }
   for (int i = 0; i < 8 && bno.getSensorEvent(); i++) {
     uint8_t id = bno.getSensorEventID();
@@ -430,6 +471,9 @@ static void bleBegin() {
   adv->start();
 }
 static void handleCmd(int c) {
+  if (c > CMD_GPS_RATE && c <= CMD_GPS_RATE + GPS_HZ_MAX) {
+    gpsHz = c - CMD_GPS_RATE; prefs.putUChar("gpsHz", gpsHz); gpsApplyRate(); return;
+  }
   switch (c) {
     case CMD_STEER_ZERO:                // wheel straight now
       if (upOk) { g0 = steerUp; g0Ok = true; }
@@ -502,11 +546,12 @@ void setup() {
   pinMode(PIN_ICM_CS, OUTPUT); digitalWrite(PIN_ICM_CS, HIGH);
   pinMode(PIN_BNO_CS, OUTPUT); digitalWrite(PIN_BNO_CS, HIGH);
   SPI.begin(18, 19, 23);
+  Serial2.setRxBufferSize(2048);    // room for ~1 s of GPS data if the loop is busy
   Serial2.begin(115200, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
   gpsConfigure();
   icmPresent = icmBegin();
   if (!icmPresent) Serial.println("body IMU missing - running without it");
-  bnoBegin();
+  bnoPresent = bnoBegin();
   bleBegin();
   bodyLastUs = micros();
   Serial.println("CarLogger ready");

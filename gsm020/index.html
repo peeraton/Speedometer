@@ -361,6 +361,11 @@
     <button id="eZero">③ ตั้งศูนย์พวงมาลัย</button>
     <button id="eForget">ล้างค่าปรับเทียบ</button>
   </div>
+  <div class="btns" style="align-items:center">
+    <span class="kv">ความถี่ GPS</span>
+    <div class="seg" role="group" aria-label="ความถี่ GPS"><button data-ghz="5">5 Hz</button><button data-ghz="10">10 Hz</button><button data-ghz="15">15 Hz</button><button data-ghz="20">20 Hz</button></div>
+  </div>
+  <div class="kv" style="margin-top:4px">10 Hz ใช้ดาวเทียมทุกระบบ แม่นที่สุด · 15–20 Hz ใช้แค่ GPS + Galileo เห็นรายละเอียดตอนเข้าโค้งมากขึ้น แต่ดาวเทียมน้อยลง · เปลี่ยนแล้ว GPS จะรีสตาร์ตสักครู่ บอร์ดจำค่าไว้เอง</div>
   <div class="kv" style="margin-top:6px">ทำ ①–③ ครั้งเดียว บอร์ดจำค่าไว้เอง · ② จอดนิ่ง กดแล้ว<b>หมุนไปทางขวาก่อน</b> แล้วหมุนซ้าย-ขวาจนสุดสัก 1–2 รอบ · ③ คืนพวงมาลัยตรงแล้วกด · มุมพวงมาลัย แรง G ด้านข้าง และอันเดอร์/โอเวอร์สเตียร์ ใช้ค่าจาก ESP32 ในช่อง "พวงมาลัย" ด้านล่างอัตโนมัติ</div>
 </div>
 
@@ -1276,6 +1281,15 @@ async function espCmd(c, text) {
 $('eLevel').onclick = () => espCmd(0x03, 'กำลังตั้งระดับตัวรถ ห้ามขยับรถ 2 วินาที ...');
 $('eLearn').onclick = () => espCmd(0x02, 'จอดนิ่ง หมุนพวงมาลัยไปทางขวาก่อน แล้วหมุนซ้าย-ขวาจนสุดสัก 1–2 รอบ จนช่อง "IMU พวงมาลัย" ขึ้นว่าเรียนรู้แล้ว');
 $('eZero').onclick = () => espCmd(0x01, 'ตั้งศูนย์พวงมาลัยแล้ว');
+let espGpsHz = 10;
+try { espGpsHz = +localStorage.getItem('espGpsHz') || 10; } catch (e) {}
+const espGhzUi = () => document.querySelectorAll('[data-ghz]').forEach(b => b.classList.toggle('sel', +b.dataset.ghz === espGpsHz));
+document.querySelectorAll('[data-ghz]').forEach(b => b.onclick = async () => {
+  const hz = +b.dataset.ghz;
+  await espCmd(0x20 + hz, `ตั้งความถี่ GPS เป็น ${hz} Hz แล้ว รอ GPS รีสตาร์ตสักครู่ ดูค่าจริงในช่อง GPS`);
+  if (espCmdCh) { espGpsHz = hz; try { localStorage.setItem('espGpsHz', hz); } catch (e) {} espGhzUi(); }
+});
+espGhzUi();
 $('eForget').onclick = () => { if (confirm('ล้างค่าปรับเทียบทั้งหมดในบอร์ด ESP32?')) espCmd(0x7f, 'ล้างค่าแล้ว ทำขั้น ①–③ ใหม่'); };
 const espFmt = (v, d, u) => v == null ? '-' : `${v.toFixed(d)}${u}`;
 function espUi() {
@@ -1290,6 +1304,7 @@ function espUi() {
   $('eYaw').textContent = body ? espFmt(p.yaw, 1, ' °/s') : '-';
   $('eSlip').textContent = body && p.spd > 15 && f & EF.FIX ? espFmt(p.slip, 1, '°') : '-';
   ['eLevel', 'eLearn', 'eZero', 'eForget'].forEach(id => $(id).disabled = !espOn);
+  document.querySelectorAll('[data-ghz]').forEach(b => b.disabled = !espOn);
 }
 setInterval(() => {
   const now = Date.now();
